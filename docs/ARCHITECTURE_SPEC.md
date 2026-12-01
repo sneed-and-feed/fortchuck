@@ -34,10 +34,10 @@ where the Euclidean factor domain $\mathcal D$ is either the hyperrectangle $\ma
 ```
 
 with $-\infty \le l_i \le u_i \le +\infty$ (supporting two-sided bounds, one-sided bounds, unconstrained coordinates, fixed variables `l_i = u_i`,
-unit simplices $\sum_i z_i = 1$ on $z \ge 0$, capped portfolio simplices,
-and Fermi--Dirac trace constraints $\sum_i z_i = N_e$ on $[0, 1]^d$)
-and $1 \le p_r \le n_r$ for each $r = 1, \dots, R$
-(recovering unit spheres at `p_r = 1` and orthogonal / special orthogonal groups $\mathrm{O}(n_r), \mathrm{SO}(n_r)$ when `p_r = n_r`).
+unit simplices `sum_i z_i = 1` on $z \ge 0$, capped portfolio simplices,
+and Fermi--Dirac trace constraints `sum_i z_i = N_e` on $[0, 1]^d$)
+and `1 <= p_r <= n_r` for each $r = 1, \dots, R$
+(recovering unit spheres at `p_r = 1` and orthogonal / special orthogonal groups `O(n_r), SO(n_r)` when `p_r = n_r`).
 A single zero-allocation solver engine seamlessly covers all four structural regimes ($d + R \ge 1$):
 
 1. **Pure Euclidean Box** $(R = 0, \; d \ge 1)$: Coordinatewise-preconditioned active-set masked `L-BFGS-B` on $\mathcal B$ (or singly-linearly-constrained `SLBQP` quasi-Newton on $\mathcal C$).
@@ -52,52 +52,52 @@ Auditing the Phase 1 Stiefel (`ARXIV_MANIFOLD_SURVEY.md`) and Coupled Box-Manifo
 1. **Exact `2 * p_r < n_r` vs `2 * p_r >= n_r` Crossover and Schur-Reduced Woodbury Identity**:
    In classical Wen--Yin (2013) rank-`2*p_r` Sherman--Morrison--Woodbury (SMW), factoring the capacitance matrix `M_{2p_r}(tau)`
    costs $\tfrac{16}{3} p_r^3$ FLOPs and suffers small-step off-diagonal block imbalance (`arXiv:2608.28073`).
-   Block-eliminating `M_{2p_r}(tau)` reduces the exact same rank-`2*p_r` Woodbury Cayley curve to a single $p_r \times p_r$ strictly dissipative Schur complement:
+   Block-eliminating `M_{2p_r}(tau)` reduces the exact same rank-`2*p_r` Woodbury Cayley curve to a single `p_r x p_r` strictly dissipative Schur complement:
 
 ```math
 J_r(\tau) = I_{p_r} - \frac{\tau}{2} A_r + \frac{\tau^2}{4} S_r, \qquad \kappa_2\bigl(J_r(\tau)\bigr) \le \frac{5 + \tau^2 \lVert \xi_r \rVert_{\mathrm F}^2}{4}
 ```
 
    (`arXiv:1301.0172` Prop. 3.2; `arXiv:2608.28073` §3.2). At the exact boundary $2 p_r = n_r$ with default memory $m = 7$,
-   total per-iteration linear-algebra cost (setup + trial step + $2m$-pair transport) is $24.58\,n_r^3$ FLOPs for Schur-Woodbury
-   versus $17.17\,n_r^3$ FLOPs for Direct LU with resolvent doubling `2 * M_{n_r}(tau)^{-1} - I_{n_r}`.
+   total per-iteration linear-algebra cost (setup + trial step + $2m$-pair transport) is `24.58 n_r^3` FLOPs for Schur-Woodbury
+   versus `17.17 n_r^3` FLOPs for Direct LU with resolvent doubling `2 * M_{n_r}(tau)^{-1} - I_{n_r}`.
    Dispatching **Branch A** (`Schur-Woodbury`) when `2 * p_r < n_r` and **Branch B** (`Direct LU`) when `2 * p_r >= n_r` is therefore strictly FLOP-optimal at `2 * p_r == n_r` and matches the architectural specification verbatim.
 2. **Pre-Callback Sign-Preserving Householder-QR Manifold Polish**:
    Polishing `X_{r,k+1}` *after* evaluating $f$ and $\nabla f$ at a trial point introduces an $O(10^{-13} \lVert \nabla f \rVert)$ discrepancy between stored `f_val`/`grad` and `X`, which can stall monotone line search near machine precision.
    Instead, `fortchuck` checks $\delta_r = \lVert X_r^\top X_r - I_{p_r} \rVert_{\mathrm F} > 10^{-13}$ immediately after Cayley retraction and *before* calling the user callback,
-   applying thin Householder QR `fc_geqrf_pos` with enforced positive diagonal $R_{ii} > 0$.
-   Enforcing $R_{ii} > 0$ prevents reflection sign flips,
-   moves `X_r` by at most $\delta_r / \sqrt{2} \approx 7 \times 10^{-14}$ when drift triggers,
-   preserves $\det(X_r) = +1$ on `SO(n_r)`, and guarantees the user callback never observes orthogonality drift above $10^{-13}$.
+   applying thin Householder QR `fc_geqrf_pos` with enforced positive diagonal `R_ii > 0`.
+   Enforcing `R_ii > 0` prevents reflection sign flips,
+   moves `X_r` by at most `delta_r / sqrt(2) ~= 7 x 10^-14` when drift triggers,
+   preserves `det(X_r) = +1` on `SO(n_r)`, and guarantees the user callback never observes orthogonality drift above $10^{-13}$.
 3. **Zero-`GEMM` Product Two-Loop Recursion via Cached Isometric Invariants**:
    Under Isometric Cayley Vector Transport $\mathcal T_{\tau_k \eta_{r,k}}^{\mathrm{Cay}}(\zeta) = Q_{\eta_{r,k}}(\tau_k)\zeta$,
-   both canonical Stiefel inner products (`st_sy`, `st_ss`, `st_yy`) and skew projections $A_{S,j,r} = X_{r,k}^\top S_{j,r}, \; A_{Y,j,r} = X_{r,k}^\top Y_{j,r} \in \mathfrak{so}(p_r)$
-   are algebraically invariant across steps since $((Q_r X_r)^\top (Q_r \zeta) = X_r^\top \zeta)$.
-   Caching them in the ring buffer eliminates 100% of matrix-matrix multiplications (`GEMM`) from both the dynamic free-subspace curvature filter and the two-loop recursion, reducing the entire two-loop pass to $O(m(d + \sum_r (n_r p_r + p_r^2)))$ Level-1 SIMD vector sweeps.
+   both canonical Stiefel inner products (`st_sy`, `st_ss`, `st_yy`) and skew projections `A_S,j,r = X_r,k^T S_j,r, A_Y,j,r = X_r,k^T Y_j,r in so(p_r)`
+   are algebraically invariant across steps since `((Q_r X_r)^T (Q_r \zeta) = X_r^T \zeta)`.
+   Caching them in the ring buffer eliminates 100% of matrix-matrix multiplications (`GEMM`) from both the dynamic free-subspace curvature filter and the two-loop recursion, reducing the entire two-loop pass to `O(m(d + sum_r (n_r p_r + p_r^2)))` Level-1 SIMD vector sweeps.
 4. **Cosine-Guarded Persistent Per-Block Barzilai--Borwein Scaling**:
    Raw per-block BB2 (`ARXIV_COUPLED_BOX_MANIFOLD_SURVEY.md` §4.5) can jump by orders of magnitude near convergence if strong cross-coupling $\nabla^2_{z, X_r} f$ makes one block's secant inner product transiently negative or near-orthogonal, and resetting to $1.0$ destroys asymptotic scaling.
-   Instead, each block $b \in \lbrace \text{box}, 1, \dots, R \rbrace$ updates $\gamma_k^{(b)}$ only when its block secant cosine satisfies
-   $\sigma_b^{sy} \ge 10^{-3} \sqrt{\sigma_b^{ss} \sigma_b^{yy}}$ with `sigma_b^{yy} > 1e-30`,
-   otherwise persisting $\gamma_k^{(b)} = \gamma_{k-1}^{(b)}$.
+   Instead, each block $b \in \lbrace \text{box}, 1, \dots, R \rbrace$ updates `gamma_k^((b))` only when its block secant cosine satisfies
+   `sigma_b^sy >= 10^-3 sqrt(sigma_b^ss sigma_b^yy)` with `sigma_b^{yy} > 1e-30`,
+   otherwise persisting `gamma_k^((b)) = gamma_k-1^((b))`.
    When $R = 0$ or $(d = 0, R = 1)$, this reduces identically to classical scalar BB2.
 5. **Dimension-Independent Active Band + Secant-Scaled Active Snapping**:
    Using $\epsilon_k = \min(\bar\epsilon, \lVert r_{\text{box}}(z_k) \rVert_\infty)$ with $\bar\epsilon = 10^{-4}$ prevents $\sqrt{d}$ band inflation at large $d$,
-   while scaling $\mathcal A_{\epsilon_k}(z_k)$ by safeguarded 1D coordinate secants (falling back to `gamma_box`) avoids stiff-coordinate starvation inside the active band.
+   while scaling `A_(eps_k)(z_k)` by safeguarded 1D coordinate secants (falling back to `gamma_box`) avoids stiff-coordinate starvation inside the active band.
 6. **IEEE-754 `-ffpe-trap=overflow` Bound-Arithmetic Safety**:
    Because `fpm test` runs under `-ffpe-trap=invalid,zero,overflow`, computing `u(i) - l(i)` when a caller passes `l(i) = -huge(1.0_dp)` and `u(i) = +huge(1.0_dp)` raises `FE_OVERFLOW`. All box checks use overflow-free half-widths `0.5_dp * u(i) - 0.5_dp * l(i)` and inward comparisons `z(i) <= l(i) + eps_ki` and `z(i) >= u(i) - eps_ki`.
 7. **Batched Level-3 Panel Cayley Transport & Division-Hoisted Register Micro-Kernels (`v0.2.0` Pillar 1)**:
    In `v0.1.0`, `B7B` (`St(200,8) x St(24,24)`) required `619 ms` at `m = 7` (`500` evals) vs `308 ms` at `m = 0` (`627` evals) because `fc_lbfgs_transport_and_push` invoked `fc_cayley_transport_vec` $2 m_{\mathrm{cur}} + 2 = 16$ separate times per factor, executing `80` unblocked micro-`GEMM`s in Branch A and `9,216` scalar hardware divisions inside RHS-outer `fc_lu_solve` in Branch B.
-   Packing all $K_{\mathrm{batch}} = 2 m_{\mathrm{cur}} + 2$ tangent matrices into a single contiguous
-   $(n_r, K_{\mathrm{batch}} p_r)$ panel inside `fc_cayley_transport_batch` — backed by `4x4` / `1x4` register-blocked `fc_gemm_*` and division-hoisted `4`-RHS `fc_lu_solve*` — collapses `16` transport calls per factor into **1** Level-3 panel operation with zero heap allocation (`3x--5x` faster inner transport).
+   Packing all `K_batch = 2 m_cur + 2` tangent matrices into a single contiguous
+   `(n_r, K_batch p_r)` panel inside `fc_cayley_transport_batch` — backed by `4x4` / `1x4` register-blocked `fc_gemm_*` and division-hoisted `4`-RHS `fc_lu_solve*` — collapses `16` transport calls per factor into **1** Level-3 panel operation with zero heap allocation (`3x--5x` faster inner transport).
 8. **Coordinatewise Diagonal Secant Box Preconditioning & Safeguarded Hermite Arc Interpolation (`v0.2.0` Pillar 2)**:
    In `v0.1.0`, the only remaining missed runs (`8/180` across `B2A` at `d = 750` and `B5` at `d = 110`) stemmed from (i) applying a single scalar $\gamma_k^{\text{box}}$ to `d - m` unpreconditioned box directions when eigenvalues and uniquenesses differ by `1e2--1e3x` across coordinates, and (ii) naive `tau <- 0.5 * tau` backtracking wasting 2--3 evaluations per rejected curved-valley step.
-   Maintaining a persistent coordinatewise diagonal inverse-curvature estimate `diag_box(1:d)` clamped into $[\max(\gamma_{\min}, 10^{-3}\gamma_k^{\text{box}}), \min(\gamma_{\max}, 10^3\gamma_k^{\text{box}})]$, paired with safeguarded quadratic/cubic Hermite backtracking (`tau_new in [0.1*tau, 0.5*tau]`) and Cauchy free-breakpoint probing, resolves intra-box anisotropy with $O(d)$ work.
+   Maintaining a persistent coordinatewise diagonal inverse-curvature estimate `diag_box(1:d)` clamped into `[max(gamma_min, 10^-3gamma_k^box), min(gamma_max, 10^3gamma_k^box)]`, paired with safeguarded quadratic/cubic Hermite backtracking (`tau_new in [0.1*tau, 0.5*tau]`) and Cauchy free-breakpoint probing, resolves intra-box anisotropy with $O(d)$ work.
 9. **Rank-1 KKT Nullspace Product Two-Loop for Non-Isotropic Linear-Box Optimization (`v0.2.0` Pillar 3)**:
    When $\mathcal C = \lbrace z \in [l,u]^d : a^\top z = b \rbrace$, applying Euclidean projection
    $P_{\mathcal C}(z_k - \widetilde H_k g_k)$ directly to a non-isotropically preconditioned direction
-   ($D_k \neq \gamma I$ plus L-BFGS rank $2m$ updates) can produce strict **ascent** (`phi'(0^+) > 0`)
-   because $\widetilde H_k$ rotates `gz_k` across the hyperplane $a^\top \delta z = 0$.
-   Enforcing the KKT hyperplane condition inside the $\widetilde H_k^{-1}$ metric via the **Rank-1 KKT Nullspace Product Two-Loop** (`u = -H_k g_tilde`, `w = H_k a_tilde`, `d_free = u - ((<a_tilde, u> - delta_b) / <a_tilde, w>) * w`, costing just 1 extra `GEMM`-free two-loop sweep and automatically adjusting Stiefel cross-curvature!)
+   (`D_k != gamma I` plus L-BFGS rank $2m$ updates) can produce strict **ascent** (`phi'(0^+) > 0`)
+   because `H_tilde_k` rotates `gz_k` across the hyperplane $a^\top \delta z = 0$.
+   Enforcing the KKT hyperplane condition inside the `H_tilde_k^-1` metric via the **Rank-1 KKT Nullspace Product Two-Loop** (`u = -H_k g_tilde`, `w = H_k a_tilde`, `d_free = u - ((<a_tilde, u> - delta_b) / <a_tilde, w>) * w`, costing just 1 extra `GEMM`-free two-loop sweep and automatically adjusting Stiefel cross-curvature!)
    plus isotropic `SPG` fallback `P_C(z_k - alpha_box * gz_k) - z_k` guarantees exact primal feasibility $z(\tau) \in \mathcal C$ and unconditional strict descent $\phi'(0^+) \lt 0$ (Lean 4 Theorems 6 & 7).
 
 ### 1.3 Adversarial Failure-Mode Mitigation Matrix
@@ -126,14 +126,14 @@ J_r(\tau) = I_{p_r} - \frac{\tau}{2} A_r + \frac{\tau^2}{4} S_r, \qquad \kappa_2
 ### 2.1 Product Manifold Geometry and Stiefel Metric
 
 Let $p = (z, X_1, \dots, X_R)$ denote a primal feasible point in the product domain.
-On each Stiefel factor $\mathrm{St}(n_r, p_r)$, the tangent space at `X_r` is:
+On each Stiefel factor `St(n_r, p_r)`, the tangent space at `X_r` is:
 
 ```math
 T_{X_r} \mathrm{St}(n_r, p_r) = \left\lbrace \xi_r \in \mathbb R^{n_r \times p_r} : X_r^\top \xi_r + \xi_r^\top X_r = 0 \right\rbrace
 ```
 
 with ambient orthogonal tangent projection $P_{T_{X_r}}(Z) = Z - X_r\,\mathrm{sym}(X_r^\top Z)$, where $\mathrm{sym}(M) = \tfrac{1}{2}(M + M^\top)$ and $\mathrm{skew}(M) = \tfrac{1}{2}(M - M^\top)$.
-Parameterized by $\beta \in \lbrace 1/2, 1 \rbrace$ (default $\beta = 1/2$ canonical metric; optional $\beta = 1$ Euclidean metric), the factor inner product and Riemannian gradient from Euclidean partial derivative $G_r = \nabla_{X_r} f(p) \in \mathbb R^{n_r \times p_r}$ are:
+Parameterized by $\beta \in \lbrace 1/2, 1 \rbrace$ (default $\beta = 1/2$ canonical metric; optional $\beta = 1$ Euclidean metric), the factor inner product and Riemannian gradient from Euclidean partial derivative `G_r = grad_(X_r) f(p) in R^(n_r x p_r)` are:
 
 ```math
 \langle \xi_r, \eta_r \rangle_{X_r} = \mathrm{tr}\!\left(\xi_r^\top \left(I_{n_r} - (1 - \beta) X_r X_r^\top\right) \eta_r\right) = \langle \xi_r, \eta_r \rangle_{\mathrm F} - (1 - \beta)\langle X_r^\top \xi_r, X_r^\top \eta_r \rangle_{\mathrm F}
@@ -154,8 +154,8 @@ Under $\beta = 1/2$, each of the $\tfrac{1}{2}p_r(p_r - 1)$ vertical Lie-algebra
 ### 2.2 Overflow-Safe Bertsekas Active-Band Partition and Joint Search Curve
 
 At iterate $p_k = (z_k, X_{1,k}, \dots, X_{R,k})$,
-let `gz` denote $\nabla_z f(p_k) \in \mathbb R^d$
-and let $g_{r,k} = \mathrm{grad}\,f_r(p_k) \in T_{X_{r,k}}\mathrm{St}(n_r, p_r)$:
+let `gz` denote `grad_z f(p_k) in R^d`
+and let `g_r,k = grad f_r(p_k) in T_(X_r,k)St(n_r, p_r)`:
 
 1. **Continuous Box KKT Residual**: For $i = 1, \dots, d$, define coordinatewise clamping $\lbrack P_{\mathcal B}(v) \rbrack_i = \min(\max(v_i, l_i), u_i)$ and:
 
@@ -186,7 +186,7 @@ r_{\text{box},i}(z_k) = z_{k,i} - \min\!\bigl(\max(z_{k,i} - g_{z,k,i}, \, l_i),
 3. **Two-Metric Coupled Search Direction (`v0.2.0` Coordinatewise Diagonal Box Preconditioner)**:
    - On $\mathcal A_{\text{fixed}}$: set `dz(i) = 0`.
    - On `A_eps(z_k)` (`mask_box(i) == 1`): set $d_{z,k,i} = -\gamma_{k,i}^{\text{act}} g_{z,k,i}$,
-     where the 1D active-band scale uses the persistent safeguarded coordinatewise diagonal preconditioner `diag_box(i)` ($D_{k,i}$ from §2.4):
+     where the 1D active-band scale uses the persistent safeguarded coordinatewise diagonal preconditioner `diag_box(i)` (`D_k,i` from §2.4):
 
 ```math
 \gamma_{k,i}^{\text{act}} = \begin{cases} \mathrm{clip}\bigl(s_{k-1,\text{box},i} / y_{k-1,\text{box},i}, \, d_{\min,k}, \, d_{\max,k}\bigr) & \text{if } k \ge 1 \text{ and } s_{k-1,\text{box},i} y_{k-1,\text{box},i} \ge 10^{-12} s_{k-1,\text{box},i}^2, \\ D_{k,i} & \text{otherwise.} \end{cases}
@@ -208,7 +208,7 @@ z(\tau) = P_{\mathcal B}(z_k + \tau d_{z,k}), \qquad X_r(\tau) = \Pi_{\mathrm{or
 
 **Theorem 2.1 (Unconditional Joint Strict Descent and Exact KKT Characterization).**
 Let $\widetilde H_k \succ 0$ have eigenvalues in `[lambda_min, lambda_max] subset (0, inf)` on the joint free tangent subspace,
-and let every active-band scale satisfy $\gamma_{k,i}^{\text{act}} \ge \gamma_{\min} > 0$. Define the right-hand box velocity:
+and let every active-band scale satisfy `gamma_k,i^act >= gamma_min > 0`. Define the right-hand box velocity:
 
 ```math
 \dot z_i(0^+) = \begin{cases} 0 & \text{if } (z_{k,i} = l_i \text{ and } d_{z,k,i} \le 0) \text{ or } (z_{k,i} = u_i \text{ and } d_{z,k,i} \ge 0), \\ d_{z,k,i} & \text{otherwise.} \end{cases}
@@ -221,18 +221,18 @@ Then the right-hand directional derivative $\phi'(0^+) = \lim_{\tau \downarrow 0
 ```
 
 where $\mathcal A_{\epsilon_k}^{\text{int}}(z_k) = \left\lbrace i \in \mathcal A_{\epsilon_k}(z_k) : l_i \lt z_{k,i} \lt u_i \right\rbrace$.
-Furthermore, $\phi'(0^+) = 0$ if and only if $p_k$ is a first-order KKT stationary point of $f$.
+Furthermore, $\phi'(0^+) = 0$ if and only if `p_k` is a first-order KKT stationary point of $f$.
 
 *Proof Summary.*
 On `A_fixed`, $\dot z_i(0^+) = 0$.
-On `A_eps(z_k)`, boundary indices have outward `dz(i)` so $\dot z_i(0^+) = 0$,
-whereas interior indices $i \in \mathcal A_{\epsilon_k}^{\text{int}}(z_k)$
-satisfy $\dot z_i(0^+) = -\gamma_{k,i}^{\text{act}} g_{z,k,i}$,
-contributing at most $-\gamma_{\min} g_{z,k,i}^2$.
-On $\mathcal F_{\epsilon_k}(z_k)$, if clamping occurs (`dot_z(i) /= dz(i)`),
-then either $(z_{k,i} = l_i \;\text{and}\; d_{z,k,i} \lt 0)$
-or $(z_{k,i} = u_i \;\text{and}\; d_{z,k,i} > 0)$.
-In both cases, $i \notin \mathcal A_{\epsilon_k}(z_k)$ forces `gz(i)` and `dz(i)` to have the same sign, so:
+On `A_eps(z_k)`, boundary indices have outward `dz(i)` so `\dot z_i(0^+) = 0`,
+whereas interior indices `i in A_(eps_k)^int(z_k)`
+satisfy `\dot z_i(0^+) = -gamma_k,i^act g_z,k,i`,
+contributing at most `-gamma_min g_z,k,i^2`.
+On `F_(eps_k)(z_k)`, if clamping occurs (`dot_z(i) /= dz(i)`),
+then either `(z_k,i = l_i and d_z,k,i < 0)`
+or `(z_k,i = u_i and d_z,k,i > 0)`.
+In both cases, `i not in A_(eps_k)(z_k)` forces `gz(i)` and `dz(i)` to have the same sign, so:
 
 ```math
 g_{z,k,i} \dot z_i(0^+) = 0 \le g_{z,k,i} d_{z,k,i} \qquad \forall \, i \in \mathcal F_{\epsilon_k}(z_k).
@@ -256,17 +256,17 @@ d_{z,k,i} = \begin{cases} 0 & i \in \mathcal A_{\text{fixed}}, \\ -\alpha_k^{\te
 ```
 
    where each block's $\alpha_k^{\text{ABB}} \in [10^{-10}, 10^{10}]$ alternates
-   BB1 ($\sigma_{ss}/\lvert\sigma_{sy}\rvert$ on odd $k$) and
-   BB2 ($\lvert\sigma_{sy}\rvert/\sigma_{yy}$ on even $k$),
-   or $1/\max(1, \lVert g_{\text{blk}} \rVert)$ when no prior step exists.
+   BB1 (`sigma_ss/|sigma_sy|` on odd $k$) and
+   BB2 (`|sigma_sy|/sigma_yy` on even $k$),
+   or `1/max(1, || g_blk ||)` when no prior step exists.
 2. **Two-Chance Line-Search Recovery**: Even when $\phi'(0^+) \le -10^{-12} v_0 g_0$ holds,
-   if backtracking along a quasi-Newton step (`used_qn == .true.`) exhausts `max_ls_steps`, `fortchuck` flushes `m_cur = 0`, increments `res%n_fallbacks`, recomputes the ABB steepest-descent direction at $p_k$, and retries line search once before returning `FC_ERR_LS_FAILED`.
+   if backtracking along a quasi-Newton step (`used_qn == .true.`) exhausts `max_ls_steps`, `fortchuck` flushes `m_cur = 0`, increments `res%n_fallbacks`, recomputes the ABB steepest-descent direction at `p_k`, and retries line search once before returning `FC_ERR_LS_FAILED`.
 
 ### 2.4 Joint Product-Space Masked L-BFGS Two-Loop Recursion and Damping
 
 `fortchuck` maintains an eager circular ring buffer of capacity $m \ge 0$ (`default m = 7`) storing unmasked product tangent vectors $(s_j, y_j)$
-in the current tangent space $\mathcal T_{p_k}$ (preserving genuine cross-curvature if a clamped coordinate later leaves its bound),
-alongside cached Stiefel isometric scalars (`st_sy(j)`, `st_ss(j)`, `st_yy(j)`) and cached skew matrices $A_{S,j,r} = X_{r,k}^\top S_{j,r}, \; A_{Y,j,r} = X_{r,k}^\top Y_{j,r}$.
+in the current tangent space `T_(p_k)` (preserving genuine cross-curvature if a clamped coordinate later leaves its bound),
+alongside cached Stiefel isometric scalars (`st_sy(j)`, `st_ss(j)`, `st_yy(j)`) and cached skew matrices `A_S,j,r = X_r,k^T S_j,r, A_Y,j,r = X_r,k^T Y_j,r`.
 
 #### Step 1: Dynamic Free-Subspace Curvature Filter (FM-2 & FM-3 Guard)
 
@@ -285,8 +285,8 @@ Mark slot $j$ active (`active_pair_flag(j) = 1`, setting $\tilde\rho_j = 1 / \ti
 #### Step 2: `GEMM`-Free Masked Product Two-Loop Recursion
 
 Initialize `q_box(i) = gz(i)` for $i \in \mathcal F_{\epsilon_k}$ ($0$ otherwise), `q_r = g_{r,k}`, and `Aq_r = X_{r,k}^T g_{r,k}`
-(already computed inside `fc_stiefel_rgrad`: $2\,\mathrm{skew}(X_{r,k}^\top G_{r,k})$ when $\beta = 1/2$,
-or $\mathrm{skew}(X_{r,k}^\top G_{r,k})$ when $\beta = 1$).
+(already computed inside `fc_stiefel_rgrad`: `2 skew(X_r,k^T G_r,k)` when $\beta = 1/2$,
+or `skew(X_r,k^T G_r,k)` when $\beta = 1$).
 
 In the **backward loop** ($j = m_{\mathrm{cur}}, \dots, 1$, over `active_pair_flag(j) == 1`), compute:
 
@@ -301,21 +301,21 @@ q_{\text{box},\mathcal F_{\epsilon_k}} \leftarrow q_{\text{box},\mathcal F_{\eps
 ```
 
 In the **center scaling step**, equilibrate Stiefel blocks via cosine-guarded persistent BB2 scales $\gamma_k^{(r)} \in [10^{-20}, 10^{20}]$
-and precondition free box coordinates via the rotation-invariant scalar Oren--Luenberger / BB2 seed $D_{k,i} = \gamma_k^{\text{box}}$ (stored in `diag_box(1:d)` to preserve exact `v0.2.0` workspace ABI compatibility):
+and precondition free box coordinates via the rotation-invariant scalar Oren--Luenberger / BB2 seed `D_k,i = gamma_k^box` (stored in `diag_box(1:d)` to preserve exact `v0.2.0` workspace ABI compatibility):
 
 ```math
 q_{\text{box},i} \leftarrow D_{k,i} \, q_{\text{box},i} \;\; (i \in \mathcal F_{\epsilon_k}), \qquad q_r \leftarrow \gamma_k^{(r)} q_r, \qquad A_{q,r} \leftarrow \gamma_k^{(r)} A_{q,r}
 ```
 
 where each block baseline $\gamma_k^{(b)}$ ($b \in \lbrace \text{box}, 1, \dots, R \rbrace$) starts at $1.0$ ($k = 0$) and updates to
-$\mathrm{clip}(\sigma_{k-1,b}^{sy} / \sigma_{k-1,b}^{yy}, 10^{-20}, 10^{20})$
-whenever $\sigma_{k-1,b}^{sy} \ge 10^{-3} \sqrt{\sigma_{k-1,b}^{ss} \sigma_{k-1,b}^{yy}}$
-and $\sigma_{k-1,b}^{yy} > 10^{-100}$,
-otherwise retaining $\gamma_{k-1}^{(b)}$.
-In `v0.2.1`, replacing non-rotationally-invariant coordinatewise `|s_i / y_i|` seeding with uniform scalar BB2 seeding $D_{k,i} = \gamma_k^{\text{box}}$
-preserves rotational invariance of the L-BFGS seed Hessian $H_{k,0} = \mathrm{diag}(\gamma_k^{\text{box}} I_{\mathcal F}, \gamma_k^{(1)} I, \dots, \gamma_k^{(R)} I) \succ 0$ on rotated/coupled valleys (`B7A`, `B2A`, `B2B`, `B4`, `B5`),
-while the widened trust window $[\gamma_{\min}, \gamma_{\max}] = [10^{-20}, 10^{20}]$ and $10^{-100}$ curvature floors preserve strict objective scale invariance across $f \mapsto \alpha f$ for $\alpha \in [10^{-14}, 10^{12}]$.
-Modularly, the backward/center/forward sweep is factored into a reusable `pure subroutine fc_lbfgs_apply_H` applying $+\widetilde H_k$ to any free-subspace vector `(v_box, V_St, Av_St)` (invoked once for unconstrained box steps and twice for the Rank-1 KKT Nullspace Two-Loop in §2.9).
+`clip(sigma_k-1,b^sy / sigma_k-1,b^yy, 10^-20, 10^20)`
+whenever `sigma_k-1,b^sy >= 10^-3 sqrt(sigma_k-1,b^ss sigma_k-1,b^yy)`
+and `sigma_k-1,b^yy > 10^-100`,
+otherwise retaining `gamma_k-1^((b))`.
+In `v0.2.1`, replacing non-rotationally-invariant coordinatewise `|s_i / y_i|` seeding with uniform scalar BB2 seeding `D_k,i = gamma_k^box`
+preserves rotational invariance of the L-BFGS seed Hessian `H_k,0 = diag(gamma_k^box I_F, gamma_k^((1)) I, ..., gamma_k^((R)) I) > 0` on rotated/coupled valleys (`B7A`, `B2A`, `B2B`, `B4`, `B5`),
+while the widened trust window `[gamma_min, gamma_max] = [10^-20, 10^20]` and $10^{-100}$ curvature floors preserve strict objective scale invariance across $f \mapsto \alpha f$ for $\alpha \in [10^{-14}, 10^{12}]$.
+Modularly, the backward/center/forward sweep is factored into a reusable `pure subroutine fc_lbfgs_apply_H` applying `+H_tilde_k` to any free-subspace vector `(v_box, V_St, Av_St)` (invoked once for unconstrained box steps and twice for the Rank-1 KKT Nullspace Two-Loop in §2.9).
 
 In the **forward loop** ($j = 1, \dots, m_{\mathrm{cur}}$, over `active_pair_flag(j) == 1`), compute:
 
@@ -336,8 +336,8 @@ d_{z,k,\mathcal F_{\epsilon_k}} = -q_{\text{box},\mathcal F_{\epsilon_k}}, \qqua
 #### Step 3: Batched Post-Step Panel Transport and Curvature Positivity Damping
 
 Once $p_{k+1}$ is accepted at step size `tau_k`,
-pack all $K_{\mathrm{batch}} = 2 m_{\mathrm{cur}} + 2$ tangent matrices for factor $r$ (`S_{1..m_cur,r}`, `Y_{1..m_cur,r}`, `tau_k * eta_{r,k}`, and `g_{r,k}`)
-into a single contiguous column-major panel $\Pi_r \in \mathbb R^{n_r \times (p_r K_{\mathrm{batch}})}$ inside `scratch`
+pack all `K_batch = 2 m_cur + 2` tangent matrices for factor $r$ (`S_{1..m_cur,r}`, `Y_{1..m_cur,r}`, `tau_k * eta_{r,k}`, and `g_{r,k}`)
+into a single contiguous column-major panel `Pi_r in R^(n_r x (p_r K_batch))` inside `scratch`
 and transport the entire panel in **one** Level-3 call to `fc_cayley_transport_batch` (§2.5), forming:
 
 ```math
@@ -345,8 +345,8 @@ s_k = \Bigl(z_{k+1} - z_k, \; \mathcal T_{\tau_k \eta_{1,k}}^{\mathrm{Cay}}(\tau
 ```
 
 Let $\tilde s_k, \tilde y_k$ denote their projections onto the updated free subspace at `p_{k+1}`,
-and let $B_{k,0} s_k$ scale box coordinate $i$ by `1 / diag_box(i)`
-and Stiefel block $r$ by $1 / \gamma_k^{(r)}$:
+and let `B_k,0 s_k` scale box coordinate $i$ by `1 / diag_box(i)`
+and Stiefel block $r$ by `1 / gamma_k^((r))`:
 - **Mode `FC_DAMP_CAUTIOUS = 0` (Default, Huang--Absil--Gallivan 2018)**: Push `(s_k, y_k)` into the ring buffer iff $\lVert \tilde s_k \rVert_{p_{k+1}} > 10^{-30}$ and:
 
 ```math
@@ -354,7 +354,7 @@ and Stiefel block $r$ by $1 / \gamma_k^{(r)}$:
 ```
 
 - **Mode `FC_DAMP_POWELL = 1` (Block-Prior Powell Damping)**: With $\omega = 0.2$ and $\mu_k = \langle \tilde s_k, P_{\text{free},k+1} B_{k,0} s_k \rangle_{p_{k+1}} > 0$,
-  whenever $\langle \tilde s_k, \tilde y_k \rangle_{p_{k+1}} \lt \omega \mu_k$, damp `y_k` via:
+  whenever `< s_tilde_k, y_tilde_k >_(p_k+1) < omega mu_k`, damp `y_k` via:
 
 ```math
 \theta_k = \frac{(1 - \omega)\mu_k}{\mu_k - \langle \tilde s_k, \tilde y_k \rangle_{p_{k+1}}} \in (0, 1), \qquad y_k \leftarrow \theta_k y_k + (1 - \theta_k) B_{k,0} s_k
@@ -371,9 +371,9 @@ For each Stiefel factor $r \in \lbrace 1, \dots, R \rbrace$, project $\eta_{r,k}
 ```
 
 Both linear-algebra regimes evaluate the exact same retraction $Q_{\eta_r}(\tau) X_{r,k}$
-and isometric batched panel transport $Q_{\eta_r}(\tau_k) \Pi_r$
-for $\Pi_r = \lbrack \zeta^{(1)}, \dots, \zeta^{(K)} \rbrack \in \mathbb R^{n_r \times N_{\mathrm{col}}}$
-with `N_col = p_r * K` and $K = 2 m_{\mathrm{cur}} + 2$:
+and isometric batched panel transport `Q_(eta_r)(tau_k) Pi_r`
+for `Pi_r = \lbrack \zeta^((1)), ..., \zeta^((K)) \rbrack in R^(n_r x N_col)`
+with `N_col = p_r * K` and `K = 2 m_cur + 2`:
 
 #### Branch A (`2 * p_r < n_r`): Rank $2p_r$ Woodbury / Schur-Cayley Engine
 
@@ -385,14 +385,14 @@ A_r = \mathrm{skew}(X_{r,k}^\top \eta_{r,k}) \in \mathfrak{so}(p_r), \qquad K_r 
 
    (Scalar fast-path when `p_r == 1`: `A_r = 0`, `K_r = eta_{r,k}`, and $J_r(\tau) = 1 + \tfrac{\tau^2}{4}\lVert \eta_{r,k} \rVert_2^2$ requires zero matrix factorizations.)
 2. **Trial Retraction** (at step $\tau$, costing $2 n_r p_r^2 + \tfrac{2}{3} p_r^3$ FLOPs):
-   Factor $J_r(\tau)^\top = I_{p_r} + \tfrac{\tau}{2} A_r + \tfrac{\tau^2}{4} S_r = P_r^\top L_r U_r$ via `fc_lu_factor`,
-   solve $Z_r J_r(\tau) = 2 X_{r,k} + \tau K_r$ in-place on the column-major panel via unit-stride `fc_lu_solve_right`,
-   and set $Y_r(\tau) = Z_r - X_{r,k}$.
+   Factor `J_r(tau)^T = I_(p_r) + (tau)/(2) A_r + (tau^2)/(4) S_r = P_r^T L_r U_r` via `fc_lu_factor`,
+   solve `Z_r J_r(tau) = 2 X_r,k + tau K_r` in-place on the column-major panel via unit-stride `fc_lu_solve_right`,
+   and set `Y_r(tau) = Z_r - X_r,k`.
 3. **Batched Level-3 Isometric Cayley Panel Transport (`fc_cayley_transport_batch`)**:
    Instead of $K = 2 m_{\mathrm{cur}} + 2$ fragmented single-vector calls,
-   form $C_r = I_{p_r} - \tfrac{\tau_k}{4} A_r$ **once**
-   and execute a single contiguous $n_r \times N_{\mathrm{col}}$ panel pass
-   (`N_col = p_r * K`, reusing factored `J_lu` with $p_r$ divisions total):
+   form `C_r = I_(p_r) - (tau_k)/(4) A_r` **once**
+   and execute a single contiguous `n_r x N_col` panel pass
+   (`N_col = p_r * K`, reusing factored `J_lu` with `p_r` divisions total):
 
 ```math
 R_1 = X_{r,k}^\top \Pi_r, \quad Z_1 \leftarrow C_r R_1 - \frac{\tau_k}{2} \tilde\eta_r^\top \Pi_r, \quad J_r(\tau_k) Z_1 \leftarrow Z_1, \quad R_1 \leftarrow C_r Z_1 - R_1, \quad \Pi_r \leftarrow \Pi_r + \tau_k \tilde\eta_r Z_1 + 2 X_{r,k} R_1.
@@ -403,18 +403,18 @@ R_1 = X_{r,k}^\top \Pi_r, \quad Z_1 \leftarrow C_r R_1 - \frac{\tau_k}{2} \tilde
 #### Branch B (`2 * p_r >= n_r`, incl. Orthogonal Groups): Direct LU with Resolvent Doubling
 
 1. **Outer Setup** ($2 n_r p_r^2 + 2 n_r^2 p_r$ FLOPs once per outer iteration $k$):
-   Compute $P_r = \tilde\eta_r X_{r,k}^\top$ from `eta_tilde_r`,
-   and form $W_{\eta_r} = P_r - P_r^\top \in \mathfrak{so}(n_r)$.
+   Compute `P_r = eta_tilde_r X_r,k^T` from `eta_tilde_r`,
+   and form `W_(eta_r) = P_r - P_r^T in so(n_r)`.
 2. **Trial Retraction** (at step $\tau$, costing $\tfrac{2}{3} n_r^3 + 2 n_r^2 p_r$ FLOPs):
-   Using $Q_{\eta_r}(\tau) = 2 M_{n_r}(\tau)^{-1} - I_{n_r}$
-   where $M_{n_r}(\tau) = I_{n_r} - \tfrac{\tau}{2} W_{\eta_r}$, factor `M_{n_r}(tau)` via `fc_lu_factor`,
-   solve $M_{n_r}(\tau) Z_r = 2 X_{r,k}$ via `fc_lu_solve`,
-   and set $Y_r(\tau) = Z_r - X_{r,k}$.
+   Using `Q_(eta_r)(tau) = 2 M_(n_r)(tau)^-1 - I_(n_r)`
+   where `M_(n_r)(tau) = I_(n_r) - (tau)/(2) W_(eta_r)`, factor `M_{n_r}(tau)` via `fc_lu_factor`,
+   solve `M_(n_r)(tau) Z_r = 2 X_r,k` via `fc_lu_solve`,
+   and set `Y_r(tau) = Z_r - X_r,k`.
 3. **Batched Level-3 Isometric Cayley Panel Transport (`fc_cayley_transport_batch`)**:
    Set $Z_{\Pi} = 2 \Pi_r \in \mathbb R^{n_r \times N_{\mathrm{col}}}$,
-   execute **one** division-hoisted `4`-RHS blocked `fc_lu_solve` for $M_{n_r}(\tau_k) Z_{\Pi} = 2 \Pi_r$
-   (streaming `M_lu` in `4`-column register tiles with $n_r$ divisions total instead of `n_r * N_col`),
-   and set $\Pi_r \leftarrow Z_{\Pi} - \Pi_r$.
+   execute **one** division-hoisted `4`-RHS blocked `fc_lu_solve` for `M_(n_r)(tau_k) Z_Pi = 2 Pi_r`
+   (streaming `M_lu` in `4`-column register tiles with `n_r` divisions total instead of `n_r * N_col`),
+   and set `Pi_r <=ftarrow Z_Pi - Pi_r`.
 
 #### Cache-Tiled SIMD `GEMM` & Division-Hoisted Multi-RHS `LU` Micro-Kernels (`v0.2.0` Pillar 1)
 
@@ -434,17 +434,17 @@ Inside `fortchuck_linalg.f90` (`100% pure`, zero automatic stack arrays):
    bounding Schur condition numbers by $\kappa_2(J_r) \le (5 + 8\pi^2)/4 \approx 21$.
 2. **Singular / Ill-Conditioned Pivot Halving Guard**: Inside `fc_lu_factor`, if any pivot is zero, `NaN`, or violates $\min_i \lvert U_{ii} \rvert \lt 10^{-12} \max_i \lvert U_{ii} \rvert$, reject $\tau$ immediately (`info > 0`) and halve $\tau \leftarrow 0.5\tau$ without calling the user callback.
 3. **Pre-Callback Positive-Diagonal Householder-QR Polish**: Immediately after forming `Y_r(tau)`, compute $\delta_r = \lVert Y_r(\tau)^\top Y_r(\tau) - I_{p_r} \rVert_{\mathrm F}$.
-   Whenever $\delta_r > \varepsilon_{\mathrm{orth}}$ (default `1.0e-13`),
-   apply `fc_geqrf_pos` ($R_{ii} > 0$, incrementing `res%n_reorth`) *before* invoking `eval_fg`.
-   If polish ran on the accepted trial step, re-project transported history pairs onto $T_{X_{r,k+1}}\mathrm{St}(n_r, p_r)$ and refresh `As_hist`, `Ay_hist`
-   (flushing `m_cur = 0` only if extreme drift $\delta_r > 10^{-4}$ occurred).
+   Whenever `delta_r > eps_orth` (default `1.0e-13`),
+   apply `fc_geqrf_pos` (`R_ii > 0`, incrementing `res%n_reorth`) *before* invoking `eval_fg`.
+   If polish ran on the accepted trial step, re-project transported history pairs onto `T_(X_r,k+1)St(n_r, p_r)` and refresh `As_hist`, `Ay_hist`
+   (flushing `m_cur = 0` only if extreme drift `delta_r > 10^-4` occurred).
 
 ### 2.6 Non-Jamming Generalized Arc-Armijo / Zhang--Hager Globalization with Safeguarded Hermite Interpolation
 
 Starting from $\tau = \tau_{\mathrm{init}}$
 (setting `tau_init = 1.0` for $k \ge 1$
-and $\tau_{\mathrm{init}} = \min(1.0, 1.0 / \max(1.0, \lVert g_0 \rVert_{p_0}))$ at $k = 0$, after applying the antipodal Stiefel velocity cap),
-compute the coupled realized box-chord + Stiefel tangent reference variation along $z(\tau) = P_{\mathcal D}(z_k + \tau d_{z,k})$ ($\mathcal D \in \lbrace \mathcal B, \mathcal C \rbrace$):
+and `tau_init = min(1.0, 1.0 / max(1.0, || g_0 ||_(p_0)))` at $k = 0$, after applying the antipodal Stiefel velocity cap),
+compute the coupled realized box-chord + Stiefel tangent reference variation along `z(tau) = P_D(z_k + tau d_z,k)` ($\mathcal D \in \lbrace \mathcal B, \mathcal C \rbrace$):
 
 ```math
 \Delta_k(\tau) = g_{z,k}^\top \bigl(z(\tau) - z_k\bigr) + \tau \sum_{r=1}^R \langle g_{r,k}, \eta_{r,k} \rangle_{X_{r,k}}.
@@ -469,10 +469,10 @@ initialized at $Q_0 = 1, C_0 = f(p_0)$ (auto-resolving `opts%zh_eta < 0` univers
 #### Safeguarded Quadratic / Cubic Hermite Backtracking & Cauchy Breakpoint Probe (`v0.2.0` Pillar 2)
 
 Prior to entering the backtracking loop (`d > 0`), `fc_box_breakpoint_cap` scans free box coordinates (`mask_box(i) == 0`, $d_{z,k,i} \neq 0$)
-to locate the earliest positive bound-hit breakpoint $\tau_{\mathrm{brk,min}} > 0$ (if any finite free wall is encountered).
+to locate the earliest positive bound-hit breakpoint `tau_brk,min > 0` (if any finite free wall is encountered).
 Whenever a trial step $\tau$ produces a finite `f_trial` (`rc == 0`) that **rejects** the Zhang--Hager Armijo test, replace naive `tau <- 0.5 * tau` halving with safeguarded polynomial Hermite interpolation over $[0.1\tau, \, 0.5\tau]$
-using $f_0 = f(p_k)$
-and realized effective initial slope $s_0(\tau) = \Delta_k(\tau) / \tau \lt 0$:
+using `f_0 = f(p_k)`
+and realized effective initial slope `s_0(tau) = Delta_k(tau) / tau < 0`:
 
 1. **First Rejected Trial (`ls_step == 1` or no prior finite trial) — Quadratic Hermite + Breakpoint Probe**:
    If $D_q = 2\bigl(f_{\mathrm{trial}} - f_0 - \Delta_k(\tau)\bigr) > 10^{-30}$, form the exact quadratic minimizer:
@@ -482,23 +482,23 @@ and realized effective initial slope $s_0(\tau) = \Delta_k(\tau) / \tau \lt 0$:
 ```
 
    (otherwise $\tau_{\mathrm{quad}} = 0.5\tau$).
-   If free box coordinates slammed into bounds before $0.5\tau$ (`n_free_hit > 0` and $0.1\tau \le \tau_{\mathrm{brk,min}} \lt \min(0.5\tau, \tau_{\mathrm{quad}})$),
-   blend $\tau_{\mathrm{cand}} = \tau_{\mathrm{brk,min}}$ so the next probe tests the exact kink-free interior segment;
-   else set `tau_cand = tau_quad`, and clamp $\tau_{\mathrm{new}} = \mathrm{clip}(\tau_{\mathrm{cand}}, \, 0.1\tau, \, 0.5\tau)$.
+   If free box coordinates slammed into bounds before $0.5\tau$ (`n_free_hit > 0` and `0.1tau <= tau_brk,min < min(0.5tau, tau_quad)`),
+   blend `tau_cand = tau_brk,min` so the next probe tests the exact kink-free interior segment;
+   else set `tau_cand = tau_quad`, and clamp `tau_new = clip(tau_cand, 0.1tau, 0.5tau)`.
 2. **Subsequent Rejected Trials (`ls_step >= 2` with finite `(tau_prev, f_prev)`) — Cubic Hermite Minimizer**:
    When $f_{\mathrm{trial}} > f_0$,
-   fit the unique cubic $P(\alpha) = f_0 + s_0 \alpha + c_2 \alpha^2 + c_3 \alpha^3$
-   interpolating `(0, f_0, s_0)`, `(tau_prev, f_prev)`, and $(\tau, f_{\mathrm{trial}})$ (Dennis--Schnabel §6.3.2):
+   fit the unique cubic `P(alpha) = f_0 + s_0 alpha + c_2 alpha^2 + c_3 alpha^3`
+   interpolating `(0, f_0, s_0)`, `(tau_prev, f_prev)`, and `(tau, f_trial)` (Dennis--Schnabel §6.3.2):
 
 ```math
 \begin{bmatrix} c_3 \\ c_2 \end{bmatrix} = \frac{1}{\tau^2 \tau_{\mathrm{prev}}^2 (\tau - \tau_{\mathrm{prev}})} \begin{bmatrix} \tau_{\mathrm{prev}}^2 & -\tau^2 \\ -\tau_{\mathrm{prev}}^3 & \tau^3 \end{bmatrix} \begin{bmatrix} f_{\mathrm{trial}} - f_0 - s_0 \tau \\ f_{\mathrm{prev}} - f_0 - s_0 \tau_{\mathrm{prev}} \end{bmatrix}.
 ```
 
    If discriminant $d_{\mathrm{cub}} = c_2^2 - 3 c_3 s_0 > 0$
-   and $\lvert c_3 \rvert > 10^{-30}$,
-   set $\tau_{\mathrm{cand}} = (-c_2 + \sqrt{d_{\mathrm{cub}}}) / (3 c_3)$;
+   and `| c_3 | > 10^-30`,
+   set `tau_cand = (-c_2 + sqrt(d_cub)) / (3 c_3)`;
    else fall back to `tau_quad`. Update `(tau_prev, f_prev) <- (tau, f_trial)`
-   and set $\tau \leftarrow \mathrm{clip}(\tau_{\mathrm{cand}}, \, 0.1\tau, \, 0.5\tau)$.
+   and set `tau <=ftarrow clip(tau_cand, 0.1tau, 0.5tau)`.
 
 ### 2.7 Exact KKT Stopping Criteria, Budgets, and Deterministic Status Codes
 
@@ -510,8 +510,8 @@ At $k = 0$ and after every accepted step $k \ge 1$, evaluate the continuous KKT 
 
 taking box residual zero when $d = 0$ and Stiefel residual zero when $R = 0$.
 Because canonical gradient norm dominates Euclidean Frobenius gradient norm ($\lVert \mathrm{grad}^{\mathrm{can}} f_r \rVert_{\mathrm{can}} \ge \lVert \mathrm{grad}^{\mathrm{Euc}} f_r \rVert_{\mathrm F}$),
-achieving $\mathcal E_{\text{KKT}}(p_k) \le \varepsilon_{\text{gtol}}$
-strictly implies Euclidean tangent residual $\le \varepsilon_{\text{gtol}}$. All exit pathways return deterministic integer status codes:
+achieving `E_KKT(p_k) <= eps_gtol`
+strictly implies Euclidean tangent residual `<= eps_gtol`. All exit pathways return deterministic integer status codes:
 
 | Symbolic Constant | Code | Trigger Condition |
 | :--- | :---: | :--- |
@@ -583,41 +583,41 @@ strictly implies Euclidean tangent residual $\le \varepsilon_{\text{gtol}}$. All
 
 When invoked via `fc_solve_constrained` / `fortchuck_solve_constrained` (`has_lin_eq == .true.`, requiring $d \ge 1$),
 `fortchuck` optimizes over $\mathcal C \times \prod_{r=1}^R \mathrm{St}(n_r, p_r)$
-where $\mathcal C = \left\lbrace z \in \mathbb R^d : l_i \le z_i \le u_i, \; a^\top z = b \right\rbrace$:
+where `C = ( z in R^d : l_i <= z_i <= u_i, a^T z = b )`:
 
 1. **Overflow-Safe Primal Feasibility Certificate (`fc_box_lin_validate`)**:
    Reject `NaN`/`Inf` in $a$ or $b$, or $\alpha_{\max} = \max_{1 \le i \le d} \lvert a_i \rvert = 0$, with `FC_ERR_INFEASIBLE_LIN (-10)`.
-   Skipping coordinates with $a_i = 0$ (preventing `0 * Inf` traps under `-ffpe-trap=invalid,overflow`),
-   compute attainable bounds $\underline b = \sum_{a_i > 0} a_i l_i + \sum_{a_i \lt 0} a_i u_i$
-   and $\overline b = \sum_{a_i > 0} a_i u_i + \sum_{a_i \lt 0} a_i l_i$
+   Skipping coordinates with `a_i = 0` (preventing `0 * Inf` traps under `-ffpe-trap=invalid,overflow`),
+   compute attainable bounds `\underline b = sum_(a_i > 0) a_i l_i + sum_(a_i < 0) a_i u_i`
+   and `\overline b = sum_(a_i > 0) a_i u_i + sum_(a_i < 0) a_i l_i`
    (tracking `has_unbounded_lo` / `has_unbounded_hi` flags whenever a contributing bound has magnitude $\ge 0.5 \cdot \text{huge}$ via `FC_HUGE / 2`).
-   With $\tau_{\mathrm{feas}} = 10^{-14}(1 + \lvert b \rvert)$, return `FC_ERR_INFEASIBLE_LIN (-10)` iff `(not has_unbounded_lo and b_min > b + tau_feas)` or `(not has_unbounded_hi and b_max < b - tau_feas)`.
-   If $b - \underline b \le \tau_{\mathrm{feas}}$ or `b_max - b <= tau_feas`, `fc_box_lin_project` resolves the singleton boundary face analytically in $O(d)$ flops.
+   With `tau_feas = 10^-14(1 + | b |)`, return `FC_ERR_INFEASIBLE_LIN (-10)` iff `(not has_unbounded_lo and b_min > b + tau_feas)` or `(not has_unbounded_hi and b_max < b - tau_feas)`.
+   If `b - \underline b <= tau_feas` or `b_max - b <= tau_feas`, `fc_box_lin_project` resolves the singleton boundary face analytically in $O(d)$ flops.
 
 2. **Scalar-Memory Semismooth Newton-Secant + Safeguarded Bisection Projection (`fc_box_lin_project`)**:
    To solve $\min_{z \in \mathcal C} \tfrac{1}{2} \lVert z - y \rVert_2^2$ with zero array workspace,
-   normalize $\hat a_i = a_i / \alpha_{\max} \in [-1, 1]$
-   and $\hat b = b / \alpha_{\max}$.
-   By KKT optimality (Lean 4 Theorem 6), the unique minimizer is $z^\ast(\hat\nu^\ast) = P_{[l, u]}(y - \hat\nu^\ast \hat a)$
-   where $\hat\nu^\ast = \alpha_{\max} \nu^\ast$ solves the monotone nonincreasing piecewise-linear root equation:
+   normalize `\hat a_i = a_i / alpha_max in [-1, 1]`
+   and `\hat b = b / alpha_max`.
+   By KKT optimality (Lean 4 Theorem 6), the unique minimizer is `z^*(\hatnu^*) = P_([l, u])(y - \hatnu^* \hat a)`
+   where `\hatnu^* = alpha_max nu^*` solves the monotone nonincreasing piecewise-linear root equation:
 
 ```math
 \psi(\hat\nu) = \sum_{i=1}^d \hat a_i \min\!\bigl(u_i, \max(l_i, y_i - \hat\nu \hat a_i)\bigr) - \hat b = 0, \qquad \psi'(\hat\nu) = -\sum_{i : l_i \lt y_i - \hat\nu \hat a_i \lt u_i} \hat a_i^2 \le 0.
 ```
 
    - **Initial Bracket** $[\hat\nu_{\mathrm{lo}}, \hat\nu_{\mathrm{hi}}]$:
-     Test the unconstrained hyperplane root $\hat\nu_0 = \bigl(\sum_i \hat a_i P_{[l_i,u_i]}(y_i) - \hat b\bigr) / \sum_i \hat a_i^2$ first; if already converged, exit in 1 pass.
-     Otherwise bracket $[\hat\nu_{\mathrm{lo}}, \hat\nu_{\mathrm{hi}}]$ from finite breakpoint ratios
-     `((y_i - u_i)/a_hat_i, (y_i - l_i)/a_hat_i)` (falling back to geometric step doubling from $\hat\nu_0$ whenever any relevant bound is unbounded or a tiny `|a_hat_i|` risks exponent overflow),
-     guaranteeing $\psi(\hat\nu_{\mathrm{lo}}) \ge 0 \ge \psi(\hat\nu_{\mathrm{hi}})$.
+     Test the unconstrained hyperplane root `\hatnu_0 = (sum_i \hat a_i P_([l_i,u_i])(y_i) - \hat b) / sum_i \hat a_i^2` first; if already converged, exit in 1 pass.
+     Otherwise bracket `[\hatnu_lo, \hatnu_hi]` from finite breakpoint ratios
+     `((y_i - u_i)/a_hat_i, (y_i - l_i)/a_hat_i)` (falling back to geometric step doubling from `\hatnu_0` whenever any relevant bound is unbounded or a tiny `|a_hat_i|` risks exponent overflow),
+     guaranteeing `psi(\hatnu_lo) >= 0 >= psi(\hatnu_hi)`.
    - **Dai--Fletcher / Cominetti--Mascarenhas Iteration** ($\le 60$ scalar passes):
      Evaluate $\psi(\hat\nu)$ (using Neumaier compensated summation) and exact active slope $\psi'(\hat\nu)$ in one $O(d)$ pass,
      tighten the bracket endpoint matching $\mathrm{sign}(\psi(\hat\nu))$,
      and form the exact affine semismooth Newton step $\hat\nu_{\mathrm{N}} = \hat\nu - \psi(\hat\nu)/\psi'(\hat\nu)$
      when $\psi'(\hat\nu) \lt -10^{-30}$ (which hits the exact root in **1** step once inside the optimal active face!),
-     falling back to secant interpolation across $[\hat\nu_{\mathrm{lo}}, \hat\nu_{\mathrm{hi}}]$ at flat kinks,
-     and safeguarding inside $[\hat\nu_{\mathrm{lo}} + 0.05\Delta\hat\nu, \, \hat\nu_{\mathrm{hi}} - 0.05\Delta\hat\nu]$ via midpoint bisection whenever $\lvert \psi \rvert$ fails to halve.
-     Terminates with $\nu_{\mathrm{out}} = \hat\nu / \alpha_{\max}$ as soon as:
+     falling back to secant interpolation across `[\hatnu_lo, \hatnu_hi]` at flat kinks,
+     and safeguarding inside `[\hatnu_lo + 0.05Delta\hatnu, \hatnu_hi - 0.05Delta\hatnu]` via midpoint bisection whenever $\lvert \psi \rvert$ fails to halve.
+     Terminates with `nu_out = \hatnu / alpha_max` as soon as:
 
 ```math
 \lvert a^\top z - b \rvert \le 10^{-14}\bigl(1 + \lvert b \rvert + \lVert a \rVert_1 \lVert z \rVert_\infty\bigr) \quad\text{or}\quad \lvert \hat\nu_{\mathrm{hi}} - \hat\nu_{\mathrm{lo}} \rvert \le 2 \, \varepsilon_{\mathrm{mach}}\bigl(1 + \lvert \hat\nu_{\mathrm{lo}} \rvert + \lvert \hat\nu_{\mathrm{hi}} \rvert\bigr).
@@ -625,67 +625,67 @@ where $\mathcal C = \left\lbrace z \in \mathbb R^d : l_i \le z_i \le u_i, \; a^\
 
 3. **Exact 1-Lipschitz Constrained KKT Residual & Multiplier Sign (`fc_box_lin_kkt_residual`)**:
    Projecting $y = z_k - g_{z,k}$ onto $\mathcal C$ yields
-   $z_{\mathrm{proj}} = P_{\mathcal C}(z_k - g_{z,k}) = P_{[l, u]}\bigl(z_k - (g_{z,k} + \nu_k a)\bigr)$
-   with multiplier $\nu_k$.
-   Define the constrained residual $r_{\mathcal C}(z_k) = z_k - z_{\mathrm{proj}}$,
-   infinity norm $\mathcal E_{\mathcal C}(p_k) = \lVert r_{\mathcal C}(z_k) \rVert_\infty$,
-   coupled residual $\mathcal E_{\text{KKT}}(p_k) = \max\bigl(\mathcal E_{\mathcal C}(p_k), \mathcal E_{\mathrm{St}}(p_k)\bigr)$,
-   and reduced Lagrangian gradient $\hat g_{z,k} = g_{z,k} + \nu_k a$.
-   Note the exact sign: at `z_{k,i} = l_i`, clamping $z_{k,i} - \hat g_{z,k,i} \le l_i$ holds
-   iff $\hat g_{z,k,i} \ge 0$;
-   at `z_{k,i} = u_i`, clamping holds iff $\hat g_{z,k,i} \le 0$.
+   `z_proj = P_C(z_k - g_z,k) = P_([l, u])(z_k - (g_z,k + nu_k a))`
+   with multiplier `nu_k`.
+   Define the constrained residual `r_C(z_k) = z_k - z_proj`,
+   infinity norm `E_C(p_k) = || r_C(z_k) ||_inf`,
+   coupled residual `E_KKT(p_k) = max(E_C(p_k), E_St(p_k))`,
+   and reduced Lagrangian gradient `\hat g_z,k = g_z,k + nu_k a`.
+   Note the exact sign: at `z_{k,i} = l_i`, clamping `z_k,i - \hat g_z,k,i <= l_i` holds
+   iff `\hat g_z,k,i >= 0`;
+   at `z_{k,i} = u_i`, clamping holds iff `\hat g_z,k,i <= 0`.
 
 4. **Guaranteed Strict Descent via Rank-1 KKT Nullspace Product Two-Loop + Isotropic SPG Fallback**:
    - **Boundary Active-Face Partition (`fc_box_lin_partition`)**:
      With boundary tolerance $\tau_{\mathrm{bnd},i} = 10^{-12}(1 + \lvert z_{k,i} \rvert)$,
-     tag `mask_box(i) = FC_BOX_FIXED (2)` if `l_i == u_i` ($d_{z,k,i} = 0$);
-     tag `mask_box(i) = FC_BOX_ACTIVE (1)` iff $(z_{k,i} \le l_i + \tau_{\mathrm{bnd},i} \text{ and } \hat g_{z,k,i} \ge 0)$
-     or $(z_{k,i} \ge u_i - \tau_{\mathrm{bnd},i} \text{ and } \hat g_{z,k,i} \le 0)$
+     tag `mask_box(i) = FC_BOX_FIXED (2)` if `l_i == u_i` (`d_z,k,i = 0`);
+     tag `mask_box(i) = FC_BOX_ACTIVE (1)` iff `(z_k,i <= l_i + tau_bnd,i and \hat g_z,k,i >= 0)`
+     or `(z_k,i >= u_i - tau_bnd,i and \hat g_z,k,i <= 0)`
      (snapping any tiny `<= 1e-12` boundary residual `dz_i = l_i - z_i` or `u_i - z_i`
-     and accumulating $\delta_b = -\sum_{i \in \mathcal A_k} a_i d_{z,k,i}$); else tag `mask_box(i) = FC_BOX_FREE (0)`.
+     and accumulating `delta_b = -sum_(i in A_k) a_i d_z,k,i`); else tag `mask_box(i) = FC_BOX_FREE (0)`.
    - **Rank-1 KKT Nullspace Product Two-Loop**:
      Let $\tilde g = (g_{z,k,\mathcal F_k}, g_{1,k}, \dots, g_{R,k})$
-     and $\tilde a = (a_{\mathcal F_k}, 0_{\mathrm{St}})$
-     on the joint free subspace $\mathcal S_{\text{free},k}$. Invoke `fc_lbfgs_apply_H` twice (`0` dense matrices, `0` `GEMM`s):
+     and `a_tilde = (a_(F_k), 0_St)`
+     on the joint free subspace `S_free,k`. Invoke `fc_lbfgs_apply_H` twice (`0` dense matrices, `0` `GEMM`s):
 
 ```math
 \tilde u = -\widetilde H_k \tilde g, \qquad \tilde w = \widetilde H_k \tilde a, \qquad \tilde d_{\mathrm{free}} = \tilde u - \frac{\langle \tilde a, \tilde u \rangle_{p_k} - \delta_b}{\langle \tilde a, \tilde w \rangle_{p_k}} \tilde w
 ```
 
    whenever $\langle \tilde a, \tilde w \rangle_{p_k} > 10^{-30} \lVert \tilde a \rVert_2^2$
-   (using $\tilde d_{\mathrm{free}} = \tilde u$ if `a_{F_k} == 0` and `delta_b == 0`).
-   Because $\tilde w = \widetilde H_k \tilde a$ propagates through stored cross-secant pairs
-   $(s_{j,\text{box}}, y_{j,\mathrm{St}})$,
-   the Stiefel search velocities $\eta_{r,k}$ automatically compensate for the linear box equality constraint!
-   Furthermore, $\widetilde H_{\mathrm{proj},k} = \widetilde H_k - \tilde w \tilde w^\top / \langle \tilde a, \tilde w \rangle$ annihilates $\tilde a$,
-   making $\tilde d_{\mathrm{free}}$ **100% invariant** to shifts
-   $g_{z,k} \mapsto g_{z,k} + \mu a$
-   so L-BFGS secants retain raw smooth $y_{k,\text{box}} = g_{z,k+1} - g_{z,k}$.
+   (using `d_tilde_free = u_tilde` if `a_{F_k} == 0` and `delta_b == 0`).
+   Because `w_tilde = H_tilde_k a_tilde` propagates through stored cross-secant pairs
+   `(s_j,box, y_j,St)`,
+   the Stiefel search velocities `eta_r,k` automatically compensate for the linear box equality constraint!
+   Furthermore, `H_tilde_proj,k = H_tilde_k - w_tilde w_tilde^T / < a_tilde, w_tilde >` annihilates $\tilde a$,
+   making `d_tilde_free` **100% invariant** to shifts
+   `g_z,k |-> g_z,k + mu a`
+   so L-BFGS secants retain raw smooth `y_k,box = g_z,k+1 - g_z,k`.
    - **One-Pass Boundary Sign Guard**:
      If any boundary coordinate in $\mathcal F_k$ points outward
-     ($z_{k,i} \le l_i + \tau_{\mathrm{bnd},i}$ with `dz_i < 0`,
-     or $z_{k,i} \ge u_i - \tau_{\mathrm{bnd},i}$ with `dz_i > 0`),
+     (`z_k,i <= l_i + tau_bnd,i` with `dz_i < 0`,
+     or `z_k,i >= u_i - tau_bnd,i` with `dz_i > 0`),
      freeze all such outward boundary indices into `FC_BOX_ACTIVE` (`dz(i) = 0`)
-     and recompute $\tilde d_{\mathrm{free}}$ once
-     so $d_{z,k} \in T_{\mathcal C}(z_k)$
-     and $\dot z(0^+) = d_{z,k}$ holds exactly on `(0, tau_brk]`.
+     and recompute `d_tilde_free` once
+     so `d_z,k in T_C(z_k)`
+     and `\dot z(0^+) = d_z,k` holds exactly on `(0, tau_brk]`.
    - **Active-Bound Outward Hold & Stiefel History Preservation (`v0.2.1`)**:
      On `has_lin_eq .and. used_qn`, before entering `ls_loop`, populate `z_spg(1:d)` with an outward multiplier hold `dz(i) - gam_act * ghat_i` strictly on `FC_BOX_ACTIVE` coordinates whose reduced gradient `ghat_i` points outward.
      For $\tau \le \tau_{\mathrm{brk,min}}$ this leaves the trial step unchanged,
-     while for $\tau > \tau_{\mathrm{brk,min}}$ it prevents `fc_box_lin_project`'s uniform multiplier shift
-     $-\nu_{\mathrm{proj}} a_i$ from ripping active-bound coordinates off their walls (eliminating boundary lift-off ping-pong on tightly capped simplices like `B8B`, while allowing genuine bound release whenever
-     $\lvert \nu_{\mathrm{proj}} a_i \rvert$ exceeds the active multiplier). Moreover, box-only active-face degeneracy (`fallback_spg` or box stagnation) invokes an isotropic SPG step **without** flushing Stiefel L-BFGS history (`m_cur`), reserving full history flushes for genuine descent or line-search failures.
+     while for `tau > tau_brk,min` it prevents `fc_box_lin_project`'s uniform multiplier shift
+     `-nu_proj a_i` from ripping active-bound coordinates off their walls (eliminating boundary lift-off ping-pong on tightly capped simplices like `B8B`, while allowing genuine bound release whenever
+     `| nu_proj a_i |` exceeds the active multiplier). Moreover, box-only active-face degeneracy (`fallback_spg` or box stagnation) invokes an isotropic SPG step **without** flushing Stiefel L-BFGS history (`m_cur`), reserving full history flushes for genuine descent or line-search failures.
    - **Isotropic Spectral Projected Gradient (`SPG`) + Stiefel ABB Fallback**:
      Whenever `m_cur == 0`, `memory == 0`, $\langle \tilde a, \tilde w \rangle_{p_k} \le 10^{-30} \lVert \tilde a \rVert_2^2$,
-     or $\phi'(0^+) > -10^{-12} v_0 g_0$ (e.g., releasing from a stationary face or simplex corner), or on the second-chance line-search restart, compute:
+     or `phi'(0^+) > -10^-12 v_0 g_0` (e.g., releasing from a stationary face or simplex corner), or on the second-chance line-search restart, compute:
 
 ```math
 d_{z,k}^{\mathrm{SPG}} = P_{\mathcal C}\!\bigl(z_k - \alpha_k^{\text{ABB,box}} g_{z,k}\bigr) - z_k, \qquad \eta_{r,k}^{\mathrm{ABB}} = -\alpha_k^{\text{ABB},(r)} g_{r,k}.
 ```
 
    By Lean 4 Theorem 6, convexity of $\mathcal C$ guarantees $z_k + \tau d_{z,k}^{\mathrm{SPG}} \in \mathcal C$ for all $\tau \in [0, 1]$
-   and $g_{z,k}^\top d_{z,k}^{\mathrm{SPG}} \le -\tfrac{1}{\alpha_k^{\text{ABB,box}}} \lVert d_{z,k}^{\mathrm{SPG}} \rVert_2^2 \lt 0$
-   unconditionally whenever $\mathcal E_{\mathcal C}(p_k) > 0$.
+   and `g_z,k^T d_z,k^SPG <= -frac(1)(alpha_k^ABB,box) || d_z,k^SPG ||_2^2 < 0`
+   unconditionally whenever `E_C(p_k) > 0`.
 
 ---
 
@@ -796,13 +796,13 @@ Every computational routine in `fortchuck_linalg`, `fortchuck_box`, `fortchuck_s
    - `pure subroutine fc_box_breakpoint_cap(d, z, l, u, mask_box, dz, tau_brk_min, tau_brk_max, n_free_hit)`: Overflow-safe scan of earliest and latest positive free-coordinate bound-hit breakpoints along `dz`.
    - `pure subroutine fc_box_lin_validate(d, l, u, a, b, status)`: Validates $d \ge 1$, bounds $l \le u$, finite $(a, b)$, $\lVert a \rVert_\infty > 0$, and primal feasibility $\underline b \le b \le \overline b$ (`FC_ERR_INFEASIBLE_LIN = -10` on failure).
    - `pure subroutine fc_box_lin_project(d, l, u, a, b, z, nu_out, status)`: Scalar-memory overflow-safe Dai--Fletcher / Cominetti--Mascarenhas semismooth Newton-secant + safeguarded bisection projection $z \leftarrow P_{\mathcal C}(z)$ in $\le 60$ passes
-     (`0` array workspace, accuracy $\lvert a^\top z - b \rvert \le 10^{-14}(1 + \lvert b \rvert + \lVert a \rVert_1 \lVert z \rVert_\infty)$).
+     (`0` array workspace, accuracy `| a^T z - b | <= 10^-14(1 + | b | + || a ||_1 || z ||_inf)`).
    - `pure subroutine fc_box_lin_kkt_residual(d, z, l, u, a, b, gz, z_proj_tmp, rbox, nu_out, box_inf, box_l2, status)`: Evaluates $r_{\mathcal C}(z) = z - P_{\mathcal C}(z - g_z)$
-     and multiplier estimate $\nu_{\mathrm{out}}$.
+     and multiplier estimate `nu_out`.
    - `pure subroutine fc_box_lin_partition(d, z, l, u, a, gz, nu_k, mask_box, dz, delta_b, n_active)`: Boundary active-face partition relative to $\hat g_z = g_z + \nu_k a$,
-     snapping tiny `<= 1e-12` boundary gaps and returning $\delta_b = -\sum_{i \in \mathcal A_k} a_i d_{z,i}$.
+     snapping tiny `<= 1e-12` boundary gaps and returning `delta_b = -sum_(i in A_k) a_i d_z,i`.
    - `pure subroutine fc_box_lin_trial_step(d, z, l, u, a, b, gz, dz, tau, z_trial, chord_gz, step_norm_sq, status)`: Forms $z_{\mathrm{trial}} = P_{\mathcal C}(z + \tau d_z)$
-     and evaluates realized chord `gz^T (z_trial - z)` and $\lVert z_{\mathrm{trial}} - z \rVert_2^2$.
+     and evaluates realized chord `gz^T (z_trial - z)` and `|| z_trial - z ||_2^2`.
 
 4. **`fortchuck_stiefel.f90`** (`100% pure`, preserving all `v0.1.0` routines + adding batched panel transport):
    - Existing `v0.1.0` routines (signatures preserved): `fc_stiefel_offsets`, `fc_stiefel_rgrad`, `fc_stiefel_proj_tangent`, `fc_stiefel_inner`, `fc_stiefel_orth_err`, `fc_cayley_setup`, `fc_cayley_retract`, `fc_cayley_transport_vec`.
@@ -810,12 +810,12 @@ Every computational routine in `fortchuck_linalg`, `fortchuck_box`, `fortchuck_s
 
 5. **`fortchuck_lbfgs.f90`** (`100% pure`):
    - `pure subroutine fc_lbfgs_apply_H(...)`: Reusable `GEMM`-free backward/center/forward product sweep applying $+\widetilde H_k$
-     with `diag_box(1:d)` on $\mathcal F_k$ and `gamma_blk(2:R+1)` on Stiefel blocks.
+     with `diag_box(1:d)` on `F_k` and `gamma_blk(2:R+1)` on Stiefel blocks.
    - `pure subroutine fc_lbfgs_direction(...)`: Unconstrained-box masked product L-BFGS step (`fc_lbfgs_apply_H` + `fc_box_active_step_diag`).
    - `pure subroutine fc_lbfgs_direction_kkt(...)`: Rank-1 KKT Nullspace Product Two-Loop (`u = -H_k g_tilde`, `w = H_k a_tilde`, `d_free = u - ((<a_tilde, u> - delta_b)/<a_tilde, w>) * w`, plus 1-pass outward boundary freeze guard; sets `fallback_spg = .true.` if degenerate).
    - `pure subroutine fc_abb_direction(...)` & `pure subroutine fc_spg_lin_direction(...)`: Per-block Alternating Barzilai--Borwein step (and isotropic `SPG` step $P_{\mathcal C}(z_k - \alpha_{\text{box}} g_{z,k}) - z_k$ when linearly constrained).
    - `pure subroutine fc_lbfgs_transport_and_push(...)`: Packs all $K_{\mathrm{batch}} = 2 m_{\mathrm{cur}} + 2$ tangent blocks per factor into `scratch`, invokes `fc_cayley_transport_batch` **once** per factor $r$, updates `gamma_blk(1:R+1)` and safeguarded `diag_box(1:d)`,
-     applies Cautious or Powell damping (using $1/D_{k,i}$ on box coordinates), and pushes `(s_k, y_k)`.
+     applies Cautious or Powell damping (using `1/D_k,i` on box coordinates), and pushes `(s_k, y_k)`.
 
 6. **`fortchuck_solver.f90`**, **`fortchuck_c_abi.f90`**, and **`fortchuck.f90`**:
    - `pure subroutine fc_workspace_query(d, R, n_arr, p_arr, m, lwork, liwork, status)`: Unified exact workspace query sufficient for both `fc_solve` and `fc_solve_constrained`.
@@ -1111,7 +1111,7 @@ Executed under strict sanitizers (`fpm test --compiler gfortran --flag "-std=f20
 1. **`test/test_linalg_and_stiefel.f90`**:
    - Verifies `4x4`/`1x4` register-tiled `fc_gemm_*`, division-hoisted `4`-RHS `fc_lu_solve` and `fc_lu_solve_trans`, `fc_lu_factor`, and `fc_lu_solve_right` across odd/prime dimensions (`m, n, k, nrhs in {1, 2, 3, 4, 5, 7, 16, 65, 131}`) against reference implementations to $\le 10^{-14}$.
    - Verifies `fc_geqrf_pos` produces $\lVert Q^\top Q - I_p \rVert_{\mathrm F} \le 10^{-15}$ with strictly positive diagonal entries, $\det(Q) = +1$ for perturbed $\mathrm{SO}(n)$ matrices,
-   and $\lVert Q - X \rVert_{\mathrm F} \le \delta$ for small drift $\delta = 10^{-12}$.
+   and `|| Q - X ||_F <= delta` for small drift $\delta = 10^{-12}$.
    - **Batched Panel vs Single-Vector Equivalence & Isometry Property Test**: Across $(n, p) \in \lbrace (10, 1), (12, 3), (8, 4), (7, 5), (6, 6), (40, 6), (16, 16) \rbrace$ and $K_{\mathrm{batch}} \in \lbrace 1, 5, 16 \rbrace$, asserts `fc_cayley_transport_batch` matches `K_batch` calls to `fc_cayley_transport_vec` to $\le 10^{-14}$ across both Branch A and Branch B, while preserving canonical inner products:
 
 ```math
@@ -1141,10 +1141,10 @@ f(z, X) = 10^4 z_1 (1 + x_{11}) + \frac{1}{2}\mathrm{tr}(X^\top D X)
 ```
 
    where `z_1* = 0` clamps on step 1 with huge active multiplier $\lambda_1^\ast = 10^4(1 + x_{11}^\ast) \gg 1$,
-   verifying rapid superlinear convergence (at most $35$ iterations to $\mathcal E_{\text{KKT}} \le 10^{-10}$).
+   verifying rapid superlinear convergence (at most $35$ iterations to `E_KKT <= 10^-10`).
    - **FM-13 Non-Isotropic Hyperplane Ascent & Simplex Corner Release Test**: Constructs an ill-conditioned diagonal/coupled quadratic + Brockett problem on $\Delta_8 \times \mathrm{St}(10, 3)$
-   initialized at a suboptimal simplex vertex $e_1 = (1, 0, \dots, 0)$ with condition number $10^4$,
-   verifying immediate strict-descent corner release and superlinear convergence to $\mathcal E_{\text{KKT}} \le 10^{-9}$ with $\lvert \mathbf{1}^\top z^\ast - 1 \rvert \le 10^{-14}$.
+   initialized at a suboptimal simplex vertex `e_1 = (1, 0, ..., 0)` with condition number $10^4$,
+   verifying immediate strict-descent corner release and superlinear convergence to `E_KKT <= 10^-9` with $\lvert \mathbf{1}^\top z^\ast - 1 \rvert \le 10^{-14}$.
    - **Callback Domain Barrier Recovery**: Confirms automatic step halving and clean convergence when `eval_fg` returns `rc = +1` (or `NaN`) on trial overshoot.
 
 ### 5.3 Lean 4 Formal Verification (`formalization/Fortchuck.lean`)
@@ -1163,13 +1163,13 @@ Using the cached `leanprover/lean4:v4.34.0-rc2` + Mathlib4 (`de2ef68216c6074f338
 
 6. **Theorem 6 (`simplex_box_dual_root_exists`, `simplex_box_projection_variational`, `coupled_spg_stiefel_strict_descent`)**: Proves the exact feasibility certificate $\mathcal C \neq \emptyset \iff \underline b \le b \le \overline b$ (`fc_box_lin_validate`), unconditional dual root existence via continuity and IVT (`fc_box_lin_project`), primal feasibility, variational optimality, strong-convexity unique Euclidean projection,
    dual shift invariance $P_{\mathcal C}(y + \mu a) = P_{\mathcal C}(y)$, isotropic `SPG` tangency and descent,
-   and unconditional coupled `SPG` $\times$ Stiefel `ABB` strict descent on $\mathcal C \times \prod_r \mathrm{St}(n_r, p_r)$ (`fc_spg_lin_direction`).
+   and unconditional coupled `SPG` $\times$ Stiefel `ABB` strict descent on `C x prod_r St(n_r, p_r)` (`fc_spg_lin_direction`).
 7. **Theorem 7 (`rank1_kkt_nullspace_quasinewton_descent`)**: Over `Matrix (Fin n) (Fin n) ℝ`, for any symmetric positive-definite matrix $H$ ($H^\top = H$ and $\forall v \neq 0, \; v^\top H v > 0$) and nonzero $a \neq 0$, proves using `kktNullspaceStep` and `kktNullspaceStepInhom`:
    (a) $a^\top H a > 0$;
    (b) exact homogeneous and inhomogeneous tangency ($a^\top d = 0$ and $a^\top d_{\mathrm{inhom}} = \delta_b$);
-   (c) multiplier shift invariance $d_{\mathrm{KKT}}(g + \mu a) = d_{\mathrm{KKT}}(g)$ for all $\mu \in \mathbb R$;
+   (c) multiplier shift invariance `d_KKT(g + mu a) = d_KKT(g)` for all $\mu \in \mathbb R$;
    (d) homogeneous descent $g^\top d = -v^\top H v \le 0$ (strictly $\lt 0$ iff $\forall \mu, g \neq \mu a$); and
-   (e) the explicit inhomogeneous directional-derivative identity $g^\top d_{\mathrm{inhom}} = -v^\top H v + \tfrac{\delta_b}{a^\top H a}(g^\top H a)$ and exact descent threshold, documenting why `fc_solve_core` guards nonzero boundary snaps with a runtime directional-derivative check and fallback to Theorem 6 coupled `SPG`.
+   (e) the explicit inhomogeneous directional-derivative identity `g^T d_inhom = -v^T H v + (delta_b)/(a^T H a)(g^T H a)` and exact descent threshold, documenting why `fc_solve_core` guards nonzero boundary snaps with a runtime directional-derivative check and fallback to Theorem 6 coupled `SPG`.
 
 ### 5.4 Automated Repository & CI Gates
 
@@ -1196,8 +1196,8 @@ To guarantee zero data leakage and publication-grade empirical rigor across `v0.
 ```
 
    (taking $\mathcal V_{\text{lin}} = 0$ when `lin_a is None`),
-   marking a run successful iff $\mathcal E_{\text{KKT,ref}} \le 10^{-6}$
-   and $\max(\mathcal V_{\text{box}}, \mathcal V_{\text{lin}}, \mathcal V_{\text{orth}}) \le 10^{-8}$.
+   marking a run successful iff `E_KKT,ref <= 10^-6`
+   and `max(V_box, V_lin, V_orth) <= 10^-8`.
 
 ### 6.2 Canonical 11-Instance Blind Benchmark Matrix (`B1..B8B` in `benchmarks/problems.py`)
 
@@ -1222,26 +1222,26 @@ Exact closed-form objectives and Euclidean gradients for `B1..B7B` follow `docs/
 1. **`B8A` — Trace-Constrained Ensemble Kohn--Sham DFT** (`d = 12`, $l = 0, u = 1$,
    $a = \mathbf{1}, b = N_e = 5.0$,
    and $X \in \mathrm{St}(120, 12)$):
-   Construct metallic 1D periodic Kohn--Sham Hamiltonian $H_0 \in \mathbb R^{120 \times 120}$
-   and SPD Coulomb Hartree kernel $K_{\mathrm{Coul}} \in \mathbb R^{120 \times 120}$ identically to `B1` (`seed = 20260801`,
-   $\alpha_{\mathrm{H}} = 0.35, k_{\mathrm{B}} T = 0.02, \delta_{\mathrm{FD}} = 10^{-12}$),
-   omitting `B1`'s soft penalty $\tfrac{\mu_N}{2}(\mathbf{1}^\top z - N_e)^2$ because electron conservation $\mathbf{1}^\top z = 5$ holds identically on $\mathcal C$:
+   Construct metallic 1D periodic Kohn--Sham Hamiltonian `H_0 in R^(120 x 120)`
+   and SPD Coulomb Hartree kernel `K_Coul in R^(120 x 120)` identically to `B1` (`seed = 20260801`,
+   `alpha_H = 0.35, k_B T = 0.02, delta_FD = 10^-12`),
+   omitting `B1`'s soft penalty `(mu_N)/(2)(1^T z - N_e)^2` because electron conservation $\mathbf{1}^\top z = 5$ holds identically on $\mathcal C$:
 
 ```math
 f(z, X) = \sum_{i=1}^{12} z_i \, x_i^\top H_0 x_i + \frac{\alpha_{\mathrm{H}}}{2} \rho(z, X)^\top K_{\mathrm{Coul}} \rho(z, X) + k_{\mathrm{B}} T \sum_{i=1}^{12} h_{\mathrm{FD}}(z_i), \qquad \rho_s(z, X) = \sum_{i=1}^{12} z_i X_{s,i}^2.
 ```
 
 2. **`B8B` — Long-Only Weighted Orthogonal Risk-Factor Parity** (`d = 24`, $l_i = 0, u_i = 0.15$,
-   non-unit exposure weights $a_i = 0.7 + 0.7\tfrac{i-1}{23}$ with $a^\top z = 1.0$,
-   $X_1 \in \mathrm{St}(32, 6)$,
-   $X_2 \in \mathrm{St}(6, 6)$,
-   and total dimension $N_{\mathrm{tot}} = 252 \le 450$ so all 8 solvers including `SLSQP` and `trust-constr` execute without size skip):
+   non-unit exposure weights `a_i = 0.7 + 0.7(i-1)/(23)` with $a^\top z = 1.0$,
+   `X_1 in St(32, 6)`,
+   `X_2 in St(6, 6)`,
+   and total dimension `N_tot = 252 <= 450` so all 8 solvers including `SLSQP` and `trust-constr` execute without size skip):
    With SPD asset covariance $\Sigma \in \mathbb R^{24 \times 24}$ (condition number $\kappa(\Sigma) = 500$), return drift $\mu \in \mathbb R^{24}$, cross-coupling matrix $M \in \mathbb R^{32 \times 24}$,
-   alignment matrices $B_{\mathrm{tgt}} \in \mathbb R^{32 \times 6}, C_{\mathrm{tgt}} \in \mathbb R^{6 \times 6}$ drawn from `PCG64(20260802)`,
-   $\lambda_{\mathrm{fac}} = 2.0$,
-   and $D_{\mathrm{tgt}} = \mathrm{diag}(0.30, 0.22, 0.16, 0.12, 0.08, 0.05)$,
-   let $U = X_1 X_2 \in \mathrm{St}(32, 6)$, $V = M^\top U \in \mathbb R^{24 \times 6}$,
-   and $E = V^\top \mathrm{diag}(z) V - D_{\mathrm{tgt}}$:
+   alignment matrices `B_tgt in R^(32 x 6), C_tgt in R^(6 x 6)` drawn from `PCG64(20260802)`,
+   `lambda_fac = 2.0`,
+   and `D_tgt = diag(0.30, 0.22, 0.16, 0.12, 0.08, 0.05)`,
+   let `U = X_1 X_2 in St(32, 6)`, $V = M^\top U \in \mathbb R^{24 \times 6}$,
+   and `E = V^T diag(z) V - D_tgt`:
 
 ```math
 f(z, X_1, X_2) = \frac{1}{2} z^\top \Sigma z - \mu^\top z + \frac{\lambda_{\mathrm{fac}}}{2} \lVert E \rVert_{\mathrm F}^2 - \mathrm{tr}\!\bigl(B_{\mathrm{tgt}}^\top X_1 X_2 C_{\mathrm{tgt}}^\top\bigr),

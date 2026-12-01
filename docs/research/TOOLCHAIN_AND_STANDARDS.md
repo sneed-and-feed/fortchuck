@@ -1,6 +1,6 @@
 # Toolchain, Build Verification & Repository Engineering Standards (`fortchuck`)
 
-> **Scope**: Verified build, FFI, benchmarking, formal-verification, and repository engineering standards for [`sneed-and-feed/fortchuck`](https://github.com/sneed-and-feed/fortchuck) (`c:\Users\x\Documents\antigravity\fortchuck`). All compilers, package managers, shared-library ABIs, OpenMP runtimes, BLAS/LAPACK backends, Python benchmarking environments, and Lean 4 toolchains documented below have been provisioned and end-to-end smoke-tested on both **Windows Native (`x86_64-w64-mingw32` UCRT)** and **WSL2 Linux (`Ubuntu 26.04 LTS` `x86_64-linux-gnu`)**.
+> **Scope**: Verified build, FFI, benchmarking, formal-verification, and repository engineering standards for [`sneed-and-feed/fortchuck`](https://github.com/sneed-and-feed/fortchuck). All compilers, package managers, shared-library ABIs, OpenMP runtimes, BLAS/LAPACK backends, Python benchmarking environments, and Lean 4 toolchains documented below have been provisioned and end-to-end smoke-tested on both **Windows Native (`x86_64-w64-mingw32` UCRT)** and **WSL2 Linux (`Ubuntu 26.04 LTS` `x86_64-linux-gnu`)**.
 
 ---
 
@@ -17,7 +17,7 @@
 
 ## 1. Safe Git Repository Bootstrap Status
 
-- **Local Repository Path**: `c:\Users\x\Documents\antigravity\fortchuck`
+- **Repository Root**: `./fortchuck` (checkout of `sneed-and-feed/fortchuck`)
 - **Remote Origin**: `https://github.com/sneed-and-feed/fortchuck`
 - **Tracked Branch**: `main` tracking `origin/main` at initial upstream commit `487f299d916e1457de7c1ed92012cd44e396b83a`
 - **Upstream Baseline Files Checked Out**:
@@ -35,17 +35,17 @@ Both native Windows PowerShell and WSL2 Ubuntu 26.04 now provide **identical GCC
 | :--- | :--- | :--- | :--- |
 | **Fortran Compiler** | `gfortran.exe` `16.2.0` (WinLibs POSIX UCRT r3, on `PATH`) | `gfortran` `16.2.0` (`conda-forge` `fortchuck` env, on login `PATH`) | Verified (`-std=f2018`) |
 | **C Compiler** | `gcc.exe` `16.2.0` (WinLibs POSIX UCRT r3, on `PATH`) | `gcc` `16.2.0` (`conda-forge`) & `/usr/bin/gcc` `15.2.0` | Verified |
-| **Fortran Package Manager** | `C:\Users\x\.local\bin\fpm.exe` (`0.13.0`, SHA-256 verified) | `/home/sneed/.local/bin/fpm` (`0.13.0`, SHA-256 verified) | Verified (`fpm test`) |
+| **Fortran Package Manager** | `%USERPROFILE%\.local\bin\fpm.exe` (`0.13.0`, SHA-256 verified) | `~/.local/bin/fpm` (`0.13.0`, SHA-256 verified) | Verified (`fpm test`) |
 | **OpenMP Runtime** | `libgomp-1.dll` (POSIX threads, OpenMP 4.5/5.x) | `libgomp.so` (`_openmp_mutex 4.5`, OpenMP 4.5/5.x) | Verified (`-fopenmp`) |
 | **Binary Symbol Tools** | `nm.exe`, `objdump.exe`, `ar.exe` (`GNU Binutils 2.47`) + `pefile` | `nm`, `objdump`, `readelf`, `ar` (`GNU Binutils 2.46.1`) | Verified (`0` heap allocs) |
 | **Optional BLAS / LAPACK** | SciPy OpenBLAS / optional `-lopenblas` | `openblas 0.3.34` (`pthreads`) + `lapack 3.11.0` + `/usr/lib/.../libopenblas.so` (`0.3.32`) | Verified (`dgemm`, `dgesv`) |
-| **Python Environment Manager** | `C:\Users\x\.local\bin\uv.exe` (`0.13.4`) | `/home/sneed/.local/bin/uv` | Verified |
-| **Benchmarking Python Venv** | `C:\Users\x\.venvs\fortchuck\Scripts\python.exe` (`CPython 3.12.13`) | `/home/sneed/.venvs/fortchuck/bin/python` (`CPython 3.12.13`) | Verified |
+| **Python Environment Manager** | `%USERPROFILE%\.local\bin\uv.exe` (`0.13.4`) | `~/.local/bin/uv` | Verified |
+| **Benchmarking Python Venv** | `%USERPROFILE%\.venvs\fortchuck\Scripts\python.exe` (`CPython 3.12.13`) | `~/.venvs/fortchuck/bin/python` (`CPython 3.12.13`) | Verified |
 | **Python Packages Installed** | `numpy 2.5.4`, `scipy 1.18.1`, `pytest 9.2.0`, `pymanopt 2.2.1`, `pefile 2024.8.26` | `numpy 2.5.4`, `scipy 1.18.1`, `pytest 9.2.0`, `pymanopt 2.2.1` | Verified |
-| **Lean 4 Prover & Lake** | `C:\Users\x\.elan\bin\lean.exe` (`v4.30.0` default; `v4.34.0-rc2` with cached Mathlib4) | Accessible via Windows `elan` or standalone Lean 4 | Verified (`0` warnings) |
+| **Lean 4 Prover & Lake** | `%USERPROFILE%\.elan\bin\lean.exe` (`v4.30.0` default; `v4.34.0-rc2` with cached Mathlib4) | Accessible via `elan` or standalone Lean 4 | Verified (`0` warnings) |
 
 > [!NOTE]
-> **Shell `PATH` Refresh Note on Windows**: Because `WinLibs` was installed during this session, existing parent processes without refreshed User `PATH` can prepend `C:\Users\x\AppData\Local\Microsoft\WinGet\Links` (or the `mingw64\bin` package directory) if `Get-Command gfortran` is ever empty in a fresh subshell. In WSL2, `wsl -e bash -lc "..."` automatically sources `~/.profile`, which prepends `~/.local/share/mamba/envs/fortchuck/bin` and `~/.local/bin`.
+> **Shell `PATH` Refresh Note on Windows**: Because `WinLibs` may be installed via `winget`, existing parent processes without refreshed User `PATH` can prepend `%LOCALAPPDATA%\Microsoft\WinGet\Links` (or the `mingw64\bin` package directory) if `Get-Command gfortran` is ever empty in a fresh subshell. In WSL2, `wsl -e bash -lc "..."` automatically sources `~/.profile`, which prepends `~/.local/share/mamba/envs/fortchuck/bin` and `~/.local/bin`.
 
 ---
 
@@ -120,7 +120,7 @@ To satisfy both **100% zero-system-dependency portability** (`fpm build` out-of-
    - Sign-preserving thin Householder `geqrf` ($R_{ii} > 0$) + normal-space Newton-Schulz polish.
    - For typical small-to-medium block ranks $p_r \le 32$, pure `-O3 -march=native` Fortran SIMD-vectorized column-major loops operate entirely inside L1/L2 cache without external library call overhead or OpenBLAS internal thread-pool contention inside OpenMP parallel regions!
 2. **Optional External BLAS/LAPACK Acceleration (`-DFORTCHUCK_USE_BLAS`)**:
-   - When preprocessed with `-cpp -DFORTCHUCK_USE_BLAS` and linked against OpenBLAS (`-L/home/sneed/.local/share/mamba/envs/fortchuck/lib -lopenblas -llapack` in WSL2 or `-lopenblas` in CI), large matrix-matrix products (`dgemm`) and dense factorizations (`dgetrf`/`dgetrs`) above a dimension threshold ($n_r p_r > 4096$) dispatch to level-3 BLAS while keeping `OPENBLAS_NUM_THREADS=1` during multi-start OpenMP sweeps.
+   - When preprocessed with `-cpp -DFORTCHUCK_USE_BLAS` and linked against OpenBLAS (`-L$HOME/.local/share/mamba/envs/fortchuck/lib -lopenblas -llapack` in WSL2 or `-lopenblas` in CI), large matrix-matrix products (`dgemm`) and dense factorizations (`dgetrf`/`dgetrs`) above a dimension threshold ($n_r p_r > 4096$) dispatch to level-3 BLAS while keeping `OPENBLAS_NUM_THREADS=1` during multi-start OpenMP sweeps.
 
 ---
 
@@ -129,8 +129,8 @@ To satisfy both **100% zero-system-dependency portability** (`fpm build` out-of-
 ### 5.1 Python Dependency & Virtual Environment Protocol
 
 Per workspace Python dependency rules, **never run global `pip install`**. Pre-provisioned `CPython 3.12.13` virtual environments are ready at:
-- **Windows**: `C:\Users\x\.venvs\fortchuck\Scripts\python.exe` (`pytest.exe` in `Scripts\`)
-- **WSL2**: `/home/sneed/.venvs/fortchuck/bin/python` (`pytest` in `bin/`)
+- **Windows**: `%USERPROFILE%\.venvs\fortchuck\Scripts\python.exe` (`pytest.exe` in `Scripts\`)
+- **WSL2**: `~/.venvs/fortchuck/bin/python` (`pytest` in `bin/`)
 
 Once `pyproject.toml` and `.gitignore` are created in `fortchuck` during Phase 2, a project-local `.venv` can also be instantiated in `< 2s` from the warm `uv` cache:
 
@@ -189,10 +189,10 @@ confirmed exact convergence to $f^\ast = 1.5000000000$ with orthogonality residu
 
 ## 6. Ecosystem Engineering, Verification & CI Standards Audit
 
-Read-only inspection of `c:\Users\x\Documents\antigravity\triad-core` (`README.md`, `.github/workflows/ci.yml`, `pyproject.toml`, `CITATION.cff`, `triad_core/_native.py`, `formalization/TriadCore.lean`, `scripts/verify_bcm2712_arena.py`) and `c:\Users\x\Documents\antigravity\darksnail\scripts\audit_gfm_math.py` establishes the exact repository polish and verification gates expected for `sneed-and-feed/fortchuck`:
+Read-only inspection of `triad-core` (`README.md`, `.github/workflows/ci.yml`, `pyproject.toml`, `CITATION.cff`, `triad_core/_native.py`, `formalization/TriadCore.lean`, `scripts/verify_bcm2712_arena.py`) and `darksnail/scripts/audit_gfm_math.py` establishes the exact repository polish and verification gates expected for `sneed-and-feed/fortchuck`:
 
 ### 6.1 Mandatory Repository Metadata & Polish
-1. **License & Citation**: Keep `CC0-1.0 Universal` (`LICENSE`), add `CITATION.cff` (`cff-version: 1.2.0`, author `Noah Cohen`, `license: CC0-1.0`, `repository-code: https://github.com/sneed-and-feed/fortchuck`), and configure `pyproject.toml` (`setuptools>=61.0`, `numpy>=1.24`, optional `[dev]` and `[bench]` extras).
+1. **License & Citation**: Keep `CC0-1.0 Universal` (`LICENSE`), add `CITATION.cff` (`cff-version: 1.2.0`, author `Noah Cohen`, `license: CC0-1.0`, `repository-code: https://github.com/sneed-and-feed/fortchuck`), and configure `pyproject.toml` (`setuptools>=77.0.3`, PEP 639 `license = "CC0-1.0"`, `numpy>=1.24`, optional `[dev]` and `[bench]` extras).
 2. **README Architecture**: Top shield badges (`CI Matrix`, `Lean 4 0 sorry 0 warnings`, `Fortran 2018 0 heap alloc`, `License CC0-1.0`), linked Table of Contents (plain Unicode in anchor text—never inline math delimiters inside markdown links!), mathematical problem formulation, theorem verification table, architecture/complexity summary, C99/Fortran/Python quickstart snippets, repository tree, synchronous verification commands, and BibTeX citation block.
 3. **ANSI C99/C11 Header (`include/fortchuck.h`)**: Clean `extern "C"` guards, `stddef.h`/`stdint.h` fixed-width types matching Fortran `iso_c_binding` (`c_int`, `c_double`, `c_funptr`, `c_ptr`), explicit status enum constants, and workspace query documentation.
 
@@ -209,7 +209,7 @@ Key GFM/KaTeX Linter Rules Enforced by scripts/audit_gfm_math.py:
 ```
 
 ### 6.3 Optional Lean 4 Formalization Gate (`formalization/Fortchuck.lean`)
-- **Installed Toolchains**: `lean` `v4.30.0` (default) and `v4.34.0-rc2` (`C:\Users\x\.elan\bin\lean.exe`, `lake.exe`), with a warm Mathlib4 build cache in sibling workspaces (`astrosnail/formalization`, Mathlib rev `de2ef68216c6074f338c8e61890ee0a379ddfb9b`).
+- **Installed Toolchains**: `lean` `v4.30.0` (default) and `v4.34.0-rc2` (`%USERPROFILE%\.elan\bin\lean.exe`, `lake.exe`), with a warm Mathlib4 build cache in sibling workspaces (`astrosnail/formalization`, Mathlib rev `de2ef68216c6074f338c8e61890ee0a379ddfb9b`).
 - **Recommended Scope for `fortchuck`**: Machine-checked `0 sorry`, `0` warning proofs of the core algebraic invariants underlying `fortchuck`:
   - Skew-symmetry of $W_\xi = \tilde{\xi} X^\top - X \tilde{\xi}^\top \in \mathfrak{so}(n)$.
   - Exact Cayley orthogonality $R(\tau W)^\top R(\tau W) = I_n$ for skew-symmetric $W$.

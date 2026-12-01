@@ -75,6 +75,14 @@ typedef struct fc_result_t {
     int32_t n_active_box;
 } fc_result_t;
 
+#if defined(__STDC_VERSION__) && __STDC_VERSION__ >= 201112L
+_Static_assert(sizeof(fc_options_t) == 96, "fc_options_t ABI size must be 96 bytes");
+_Static_assert(sizeof(fc_result_t) == 88, "fc_result_t ABI size must be 88 bytes");
+#elif defined(__cplusplus) && __cplusplus >= 201103L
+static_assert(sizeof(fc_options_t) == 96, "fc_options_t ABI size must be 96 bytes");
+static_assert(sizeof(fc_result_t) == 88, "fc_result_t ABI size must be 88 bytes");
+#endif
+
 /* Objective + Euclidean partial gradient callback:
  * Return 0 on success, >0 on recoverable domain error (triggers step halving),
  * <0 to abort optimization immediately with FC_ERR_CALLBACK_ABORT. */

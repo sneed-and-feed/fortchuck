@@ -10,16 +10,20 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   gfm-math-audit:
     name: GFM KaTeX Math Compliance (22 Invariant Rules)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v6
         with:
           python-version: "3.12"
 
@@ -27,22 +31,40 @@ jobs:
         run: |
           python scripts/audit_gfm_math.py README.md results/blind_benchmark_report.md docs/ARCHITECTURE_SPEC.md docs/research/TOOLCHAIN_AND_STANDARDS.md docs/research/ARXIV_MANIFOLD_SURVEY.md docs/research/ARXIV_COUPLED_BOX_MANIFOLD_SURVEY.md
 
-  fortran-fpm-and-zero-alloc:
-    name: Fortran 2018 Sanitizers, OpenMP, Native CLI & Zero-Alloc Audit
+  lean-formal-verification:
+    name: Lean 4 Formal Verification (0 sorry, 0 warnings)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
+
+      - name: Verify Fortchuck.lean with lean-action
+        uses: leanprover/lean-action@v1
+        with:
+          lake-package-directory: formalization
+
+  fortran-fpm-and-zero-alloc:
+    name: Fortran 2018 Sanitizers, C99/C11/C++17 Header, OpenMP & Zero-Alloc Audit
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v6
         with:
           python-version: "3.12"
 
-      - name: Install GFortran, Binutils & OpenBLAS
+      - name: Install GFortran, GCC, Binutils & OpenBLAS
         run: |
           sudo apt-get update
-          sudo apt-get install -y gfortran binutils libopenblas-dev
+          sudo apt-get install -y gfortran gcc g++ binutils libopenblas-dev
+
+      - name: Verify C99, C11, and C++17 Header Compilation & Struct Size Assertions
+        run: |
+          gcc -std=c99 -Wall -Wextra -Wpedantic -Werror -fsyntax-only -x c include/fortchuck.h
+          gcc -std=c11 -Wall -Wextra -Wpedantic -Werror -fsyntax-only -x c include/fortchuck.h
+          g++ -std=c++17 -Wall -Wextra -Wpedantic -Werror -fsyntax-only -x c++ include/fortchuck.h
 
       - name: Set up Fortran Package Manager (fpm)
         uses: fortran-lang/setup-fpm@v11
@@ -71,21 +93,32 @@ jobs:
           python scripts/verify_zero_alloc.py
 
   python-ffi-and-pytest:
-    name: Zero-Copy C99/Python ctypes FFI & Adversarial Guards
-    runs-on: ubuntu-latest
+    name: Python ctypes FFI (${{ matrix.os }}, py${{ matrix.python-version }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        python-version: ["3.11", "3.12"]
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
-      - name: Set up Python
-        uses: actions/setup-python@v5
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v6
         with:
-          python-version: "3.12"
+          python-version: ${{ matrix.python-version }}
 
-      - name: Install GFortran
+      - name: Install GFortran (Linux)
+        if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y gfortran
+
+      - name: Install GFortran (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          brew install gcc
 
       - name: Build C-ABI Shared Library
         run: |
@@ -93,7 +126,7 @@ jobs:
 
       - name: Install fortchuck & Test Dependencies
         run: |
-          python -m pip install --upgrade pip
+          python -m pip install --upgrade pip "setuptools>=77.0.3"
           pip install -e ".[dev,bench]"
 
       - name: Run Pytest FFI & Pathological Guard Suite
@@ -106,10 +139,10 @@ jobs:
     needs: [fortran-fpm-and-zero-alloc, python-ffi-and-pytest]
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v6
         with:
           python-version: "3.12"
 
@@ -124,7 +157,7 @@ jobs:
 
       - name: Install fortchuck & Benchmark Dependencies
         run: |
-          python -m pip install --upgrade pip
+          python -m pip install --upgrade pip "setuptools>=77.0.3"
           pip install -e ".[dev,bench]"
 
       - name: Verify Central Finite-Difference Gradients & Seed Feasibility (All 4 Suites)

@@ -37,16 +37,14 @@ where the Euclidean factor $\mathcal D$ is either an extended-real box $\mathcal
 \mathcal B = \left\lbrace z \in \mathbb R^d : l_i \le z_i \le u_i \right\rbrace, \qquad \mathcal C = \left\lbrace z \in \mathcal B : a^\top z = b \right\rbrace, \qquad X_r \in \mathrm{St}(n_r, p_r) = \left\lbrace X \in \mathbb R^{n_r \times p_r} : X^\top X = I_{p_r} \right\rbrace
 ```
 
-with $1 \le p_r \le n_r$, extended-real bounds
-$(l_i, u_i) \in [-\infty, +\infty) \times (-\infty, +\infty]$,
-and $l_i \le u_i$ (including fixed variables `l_i == u_i`, unbounded sentinel limits, unit simplices, and weighted budget hyperplanes).
+with $1 \le p_r \le n_r, \; l_i \le u_i$, and extended-real bounds $(l, u) \in [-\infty, +\infty)^d \times (-\infty, +\infty]^d$ (including fixed variables `l_i == u_i`, unbounded sentinel limits, unit simplices, and weighted budget hyperplanes).
 
 | Optimization Regime | Configuration | Representative Scientific & Engineering Workloads |
 | :--- | :---: | :--- |
-| **Pure Box / Simplex Limit** | $d \ge 1, \; R = 0$ | Active-bound NLP, non-negative least squares, simplex/knapsack portfolio allocation |
-| **Pure Multi-Stiefel Limit** | $d = 0, \; R \ge 1$ | Brockett subspace diagonalization, $\mathrm{SO}(n)$ Procrustes & multi-camera Wahba alignment |
-| **Coupled Box × Multi-Stiefel** | $z \in \mathcal B, \; R \ge 1$ | Soft-penalized DFT, sparse PCA, bounded-variance ML-CPC, amplitude-limited ICA |
-| **Coupled Simplex/Knapsack × Multi-Stiefel** | $z \in \mathcal C, \; R \ge 1$ | Hard electron-conserving ensemble Kohn--Sham DFT, long-only orthogonal risk-factor parity |
+| Pure Box / Simplex Limit | $d \ge 1, \; R = 0$ | Active-bound NLP, non-negative least squares, simplex/knapsack portfolio allocation |
+| Pure Multi-Stiefel Limit | $d = 0, \; R \ge 1$ | Brockett subspace diagonalization, $\mathrm{SO}(n)$ Procrustes & multi-camera Wahba alignment |
+| Coupled Box × Multi-Stiefel | $z \in \mathcal B, \; R \ge 1$ | Soft-penalized DFT, sparse PCA, bounded-variance ML-CPC, amplitude-limited ICA |
+| Coupled Simplex/Knapsack × Multi-Stiefel | $z \in \mathcal C, \; R \ge 1$ | Hard electron-conserving ensemble Kohn--Sham DFT, long-only orthogonal risk-factor parity |
 
 ### Core Engineering Guarantees
 
@@ -62,33 +60,31 @@ Existing optimization toolboxes force practitioners to choose between smooth man
 
 ### 2.1 Safeguarded Bertsekas Active Band, Rotation-Invariant BB2 Seeding, and Scale-Invariant Arc Search
 
-At iterate $p_k = (z_k, X_{1,k}, \dots, X_{R,k})$, `fortchuck` partitions $\{1, \dots, d\}$ into fixed coordinates (`l_i == u_i`),
-safeguarded outward-pointing active-band coordinates $\mathcal A_{\epsilon_k}(z_k)$,
-and free coordinates $\mathcal F_{\epsilon_k}(z_k)$. Inside every L-BFGS two-loop recursion, dynamic virtual masking retains secant slot $j$ if and only if its free-subspace curvature satisfies:
+At iterate $p_k = (z_k, X_{1,k}, \dots, X_{R,k})$, `fortchuck` partitions `1..d` into fixed coordinates (`l_i == u_i`), safeguarded outward-pointing active-band coordinates (`A_eps(z)`), and free coordinates (`F_eps(z)`). Inside every L-BFGS two-loop recursion, dynamic virtual masking retains secant slot $j$ if and only if its free-subspace curvature satisfies:
 
 ```math
 \tilde\sigma_j = \sum_{i \in \mathcal F_{\epsilon_k}} s_{j,\mathrm{box},i} y_{j,\mathrm{box},i} + \sigma_{j,\mathrm{St}}^{sy} \ge 10^{-10} \sqrt{\tilde\nu_{s,j} \tilde\nu_{y,j}}
 ```
 
-eliminating clamped-multiplier cross-contamination (`FM-2`). In `v0.2.1`, free Euclidean coordinates use rotation-invariant scalar Oren--Luenberger / BB2 seeding $\gamma_{\mathrm{box}} \in [10^{-20}, 10^{20}]$ (eliminating coordinatewise seed distortion on rotated valleys while preserving exact `v0.2.0` workspace ABI),
-paired with a dimensionless cosine chord-descent check ($\Delta_\tau \le -10^{-12} \lVert s(\tau) \rVert_2 g_0$, invariant under objective rescaling $f \mapsto \alpha f$ across $\alpha \in [10^{-14}, 10^{12}]$), cancellation-free delta-space KKT residuals, and safeguarded Quadratic/Cubic Hermite backtracking over $[0.1\tau, \, 0.5\tau]$ along the Zhang--Hager nonmonotone reference arc.
+eliminating clamped-multiplier cross-contamination (`FM-2`). In `v0.2.1`, free Euclidean coordinates use rotation-invariant scalar Oren--Luenberger / BB2 seeding $\gamma_{\mathrm{box}} \in [10^{-20}, 10^{20}]$ (eliminating coordinatewise seed distortion on rotated valleys while preserving exact `v0.2.0` workspace ABI), paired with a dimensionless cosine chord-descent check (`Delta_tau <= -1e-12 * ||s(tau)||_2 * g_0`, invariant under objective rescaling $f \mapsto \alpha f$ across $\alpha \in [10^{-14}, 10^{12}]$), cancellation-free delta-space KKT residuals, and safeguarded Quadratic/Cubic Hermite backtracking over $[0.1\tau, \, 0.5\tau]$ along the Zhang--Hager nonmonotone reference arc.
 
 ### 2.2 Dual-Regime Exact Cayley Retraction and Batched Level-3 Panel Transport
 
-Under the canonical Stiefel metric ($\beta = 1/2$), each tangent step $\eta_r \in T_{X_r}\mathrm{St}(n_r, p_r)$ defines the skew-symmetric Lie generator
-$W_{\eta_r} = \tilde\eta_r X_r^\top - X_r \tilde\eta_r^\top \in \mathfrak{so}(n_r)$,
-where $\tilde\eta_r = \eta_r - \tfrac{1}{2} X_r (X_r^\top \eta_r)$. `fortchuck` dispatches automatically per factor:
+Under the canonical Stiefel metric ($\beta = 1/2$), each tangent step on the $r$-th Stiefel manifold defines the skew-symmetric Lie generator:
 
-- **Branch A** ($2 p_r \lt n_r$, Tall Stiefel — Schur-Woodbury):
-  Solves the strictly dissipative $p_r \times p_r$ Schur complement:
+```math
+W_{\eta_r} = \tilde\eta_r X_r^\top - X_r \tilde\eta_r^\top \in \mathfrak{so}(n_r), \qquad \tilde\eta_r = \eta_r - \frac{1}{2} X_r (X_r^\top \eta_r)
+```
+
+where $\eta_r \in T_{X_r}\mathrm{St}(n_r, p_r)$. `fortchuck` dispatches automatically per factor:
+
+- **Branch A** ($2 p_r \lt n_r$, Tall Stiefel — Schur-Woodbury): Solves the strictly dissipative `p_r x p_r` Schur complement:
 
 ```math
 J_r(\tau) = I_{p_r} - \frac{\tau}{2} A_r + \frac{\tau^2}{4} K_r^\top K_r, \qquad \mathcal R_{X_r}^{\mathrm{Cay}}(\tau \eta_r) = (2 X_r + \tau K_r) J_r(\tau)^{-1} - X_r
 ```
 
-- **Branch B** ($2 p_r \ge n_r$, Wide/Square Orthogonal Group — Direct Skew-Resolvent LU):
-  Factors $N_r(\tau) = I_{n_r} - \tfrac{\tau}{2} W_{\eta_r}$ directly
-  in $\mathbb R^{n_r \times n_r}$:
+- **Branch B** ($2 p_r \ge n_r$, Wide/Square Orthogonal Group — Direct Skew-Resolvent LU): Factors `N_r(tau) = I - (tau/2) W_r` directly in square matrix space `R^(n_r x n_r)`:
 
 ```math
 M_r(\tau) = \left(I_{n_r} - \frac{\tau}{2} W_{\eta_r}\right)^{-1}, \qquad Q_r(\tau) = 2 M_r(\tau) - I_{n_r}, \qquad \mathcal R_{X_r}^{\mathrm{Cay}}(\tau \eta_r) = Q_r(\tau) X_r
@@ -98,20 +94,15 @@ In `v0.2.0`, `fc_lbfgs_transport_and_push` packs all $K_{\mathrm{batch}} = 2 m_{
 
 ### 2.3 Singly-Linearly-Constrained Box/Simplex (`SLBQP`) and Rank-1 KKT Nullspace Two-Loop
 
-When $z \in \mathcal C = \left\lbrace z \in [l, u] : a^\top z = b \right\rbrace$, `fc_box_lin_project` computes the exact Euclidean projection
-$P_{\mathcal C}(y)$ via
-$\ell_\infty$-rescaled Dai--Fletcher / Cominetti--Mascarenhas semismooth Newton-secant + safeguarded bisection with Neumaier compensated summation (`|a^T z - b| <= 10^{-14} * (1 + |b|)` in $\le 60$ passes).
+When $z \in \mathcal C = \left\lbrace z \in [l, u] : a^\top z = b \right\rbrace$, `fc_box_lin_project` computes the exact Euclidean projection $P_{\mathcal C}(y)$ via infinity-norm-rescaled Dai--Fletcher / Cominetti--Mascarenhas semismooth Newton-secant + safeguarded bisection with Neumaier compensated summation (`|a^T z - b| <= 1e-14 * (1 + |b|)` in $\le 60$ passes).
 
-On the free coupled subspace, applying the masked positive-definite product L-BFGS inverse $H_k$ via **two** matrix-free two-loop calls
-($u = -H_k \tilde g$ and
-$w = H_k \tilde a$) solves the exact equality-constrained quasi-Newton KKT system:
+On the free coupled subspace, applying the masked positive-definite product L-BFGS inverse $H_k$ via **two** matrix-free two-loop calls (`u = -H_k g_free` and `w = H_k a_free`) solves the exact equality-constrained quasi-Newton KKT system:
 
 ```math
 d_{\mathrm{free}} = u - \frac{\langle \tilde a, u \rangle - \delta_b}{\langle \tilde a, w \rangle} w, \qquad \langle \tilde a, d_{\mathrm{free}} \rangle = \delta_b
 ```
 
-which is provably invariant under arbitrary gauge shifts $g_z \mapsto g_z + \mu a$ and strictly descending for homogeneous steps whenever $\tilde g \notin \mathrm{span}(\tilde a)$,
-paired with active-bound outward hold during trial projection (preventing multiplier-shift lift-off on tightly capped simplices), Stiefel L-BFGS history preservation across box-only active-face degeneracy, a runtime directional-derivative guard, and a non-jamming isotropic Spectral Projected Gradient (`SPG`) fallback $d_z^{\mathrm{SPG}} = P_{\mathcal C}(z_k - \alpha_k \nabla_z f) - z_k$ that releases simplex corners in a single step (`FM-13`).
+which is provably invariant under arbitrary gauge shifts $g_z \mapsto g_z + \mu a$ and strictly descending for homogeneous steps whenever $\tilde g \notin \mathrm{span}(\tilde a)$, paired with active-bound outward hold during trial projection (preventing multiplier-shift lift-off on tightly capped simplices), Stiefel L-BFGS history preservation across box-only active-face degeneracy, a runtime directional-derivative guard, and a non-jamming isotropic Spectral Projected Gradient (`SPG`) fallback (`d_z = P_C(z_k - alpha_k * grad_z f) - z_k`) that releases simplex corners in a single step (`FM-13`).
 
 ---
 
@@ -374,11 +365,11 @@ Pure Fortran 2018 release timings (`gfortran -cpp -O3 -march=native -funroll-loo
 
 ```text
 fortchuck/
-├── fpm.toml                          # Fortran Package Manager manifest (v0.2.0, F2018 + OpenMP)
-├── pyproject.toml                    # Zero-copy Python package & pytest/benchmark metadata
-├── CITATION.cff                      # Academic citation metadata (v0.2.0, CC0-1.0)
+├── fpm.toml                          # Fortran Package Manager manifest (v0.2.1, F2018 + OpenMP)
+├── pyproject.toml                    # Zero-copy Python package & pytest/benchmark metadata (PEP 639)
+├── CITATION.cff                      # Academic citation metadata (v0.2.1, CC0-1.0)
 ├── LICENSE                           # CC0-1.0 Universal Public Domain Dedication
-├── README.md                         # Architecture, 7 Lean 4 proofs, quickstart & 30-seed benchmarks
+├── README.md                         # Architecture, 15 Lean 4 proofs, quickstart & 40-seed benchmarks
 ├── app/
 │   └── fortchuck_bench.f90           # Zero-FFI native Fortran 2018 CLI benchmark suite
 ├── docs/

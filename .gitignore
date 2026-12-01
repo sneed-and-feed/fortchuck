@@ -5,23 +5,36 @@ build/
 *.smod
 *.a
 *.so
+*.pyd
 *.dll
 *.dylib
 *.exe
+*.pdb
+*.exp
+*.dll.lib
 
 # Python virtual environments, caches & packaging metadata
 .venv/
+venv/
+env/
 __pycache__/
 *.py[cod]
+*$py.class
 *.egg-info/
 .pytest_cache/
 .ruff_cache/
 .mypy_cache/
+.coverage
+htmlcov/
 dist/
 
 # Lean 4 Lake build & Mathlib cache
 formalization/.lake/
+*.olean
+*.ilean
 
 # OS & temporary scratch files
 .DS_Store
 Thumbs.db
+.agents/
+ORIGINAL_REQUEST.md

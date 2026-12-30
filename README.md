@@ -6,7 +6,7 @@
 [![OpenMP Reentrancy](https://img.shields.io/badge/OpenMP-16--thread_bit--identical-ffb800.svg?style=flat-square)](test/test_openmp_reentrancy.f90)
 [![License](https://img.shields.io/badge/License-CC0--1.0_Universal-lightgrey.svg?style=flat-square)](LICENSE)
 
-A standalone, zero-heap-allocation, `100%` OpenMP-reentrant **Modern Fortran 2018 + ANSI C99 ABI + Zero-Copy Python (`ctypes`)** solver (`v0.2.1`) for smooth nonconvex optimization over heterogeneous products of bound-constrained Euclidean boxes, singly-linearly-constrained simplices/knapsacks, and multiple Stiefel manifolds, paired with **15 machine-checked Lean 4** algebraic, invertibility, L-BFGS positive-definiteness, and variational theorems (`0 sorry`, `0` custom axioms, `0` compiler warnings) and a strictly blind 40-seed (`3,520`-run, incl. virgin one-shot `blind4` `401..410`) four-suite referee benchmark archive.
+A standalone, zero-heap-allocation, `100%` OpenMP-reentrant **Modern Fortran 2018 + ANSI C99 ABI + Zero-Copy Python (`ctypes`)** solver (`v0.2.2`) for smooth nonconvex optimization over heterogeneous products of bound-constrained Euclidean boxes, singly-linearly-constrained simplices/knapsacks, and multiple Stiefel manifolds, paired with **15 machine-checked Lean 4** algebraic, invertibility, L-BFGS positive-definiteness, and variational theorems (`0 sorry`, `0` custom axioms, `0` compiler warnings) and a strictly blind 40-seed (`3,520`-run, incl. virgin one-shot `blind4` `401..410`) four-suite referee benchmark archive.
 
 ---
 
@@ -25,7 +25,7 @@ A standalone, zero-heap-allocation, `100%` OpenMP-reentrant **Modern Fortran 201
 
 ## 1. Executive Overview
 
-`sneed-and-feed/fortchuck` (`v0.2.1`, `CC0-1.0` Public Domain) solves smooth coupled problems over arbitrary Cartesian products of box- or simplex/knapsack-constrained coordinates and orthogonal Stiefel frames:
+`sneed-and-feed/fortchuck` (`v0.2.2`, `CC0-1.0` Public Domain) solves smooth coupled problems over arbitrary Cartesian products of box- or simplex/knapsack-constrained coordinates and orthogonal Stiefel frames:
 
 ```math
 \min_{z \in \mathcal D, \; X_1, \dots, X_R} \; f(z, X_1, \dots, X_R)
@@ -365,9 +365,9 @@ Pure Fortran 2018 release timings (`gfortran -cpp -O3 -march=native -funroll-loo
 
 ```text
 fortchuck/
-├── fpm.toml                          # Fortran Package Manager manifest (v0.2.1, F2018 + OpenMP)
+├── fpm.toml                          # Fortran Package Manager manifest (v0.2.2, F2018 + OpenMP)
 ├── pyproject.toml                    # Zero-copy Python package & pytest/benchmark metadata (PEP 639)
-├── CITATION.cff                      # Academic citation metadata (v0.2.1, CC0-1.0)
+├── CITATION.cff                      # Academic citation metadata (v0.2.2, CC0-1.0)
 ├── LICENSE                           # CC0-1.0 Universal Public Domain Dedication
 ├── README.md                         # Architecture, 15 Lean 4 proofs, quickstart & 40-seed benchmarks
 ├── app/
@@ -458,7 +458,7 @@ If you use `fortchuck` in academic research or production scientific computing, 
 @software{cohen2026fortchuck,
   author       = {Cohen, Noah},
   title        = {{fortchuck: Zero-Allocation Coupled Box/Simplex $\times$ Stiefel Product-Manifold Quasi-Newton Optimizer}},
-  version      = {0.2.1},
+  version      = {0.2.2},
   year         = {2026},
   license      = {CC0-1.0},
   url          = {https://github.com/sneed-and-feed/fortchuck}
